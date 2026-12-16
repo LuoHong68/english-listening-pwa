@@ -1,0 +1,2 @@
+audio\us\s3_07_042.mp3	...	NoAudioReceived('No audio was received. Please verify that your parameters are correct.')
+audio\gb\s3_07_042.mp3	...	NoAudioReceived('No audio was received. Please verify that your parameters are correct.')
