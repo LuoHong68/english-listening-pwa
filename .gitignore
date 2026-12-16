@@ -1,0 +1,9 @@
+__pycache__/
+_gen_logs/
+_gen_*.py
+_launch_*.py
+_missing*.txt
+_test.html
+*.log
+*.err
+*.part

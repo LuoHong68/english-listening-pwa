@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f1115">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="英语听力">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>英语听力训练</title>
+</head>
+<body>
+
+<header class="topbar">
+  <button id="backBtn" class="icon-btn hidden" aria-label="返回">‹</button>
+  <h1 id="topTitle">英语听力训练</h1>
+  <button id="settingsBtn" class="icon-btn" aria-label="设置">⚙</button>
+</header>
+
+<main>
+  <!-- 首页：阶段 → 部分 -->
+  <section id="homeView">
+    <div class="home-actions">
+      <button id="markedBtn" class="pill">只练没听懂的 <span id="markedCount">0</span></button>
+    </div>
+    <div id="stageList"></div>
+  </section>
+
+  <!-- 练习页 -->
+  <section id="practiceView" hidden>
+    <div class="mode-tabs" role="tablist">
+      <button class="mode-tab on" data-mode="blind">盲听</button>
+      <button class="mode-tab" data-mode="shadow">跟读</button>
+    </div>
+
+    <div class="progress">
+      <span id="secName"></span>
+      <span id="progText"></span>
+    </div>
+
+    <div id="card" class="card">
+      <div id="cardHidden" class="card-hidden">点这里显示英文和中文</div>
+      <div id="cardText" class="card-text"></div>
+      <div id="cardZh" class="card-zh"></div>
+    </div>
+
+    <div class="controls">
+      <button id="prevBtn" class="btn">上一句</button>
+      <button id="playBtn" class="btn primary big">▶ 播放</button>
+      <button id="nextBtn" class="btn">下一句</button>
+    </div>
+    <div class="controls second">
+      <button id="loopBtn" class="btn toggle">单句循环</button>
+      <button id="chainBtn" class="btn toggle">连播</button>
+      <button id="markBtn" class="btn toggle mark">没听懂</button>
+    </div>
+  </section>
+</main>
+
+<!-- 设置 -->
+<div id="settingsMask" class="sheet-mask hidden">
+  <div class="sheet">
+    <h2>设置</h2>
+
+    <div class="row">
+      <span class="k">口音</span>
+      <div class="seg" id="setAccent">
+        <button data-v="us">美音</button>
+        <button data-v="gb">英音</button>
+      </div>
+    </div>
+
+    <div class="row">
+      <span class="k">播放速度</span>
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="range" id="setRate" min="0.5" max="1.25" step="0.05">
+        <span class="v" id="rateVal">1.00x</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <span class="k">单句重复次数</span>
+      <select id="setRepeat">
+        <option value="1">1 遍</option>
+        <option value="2">2 遍</option>
+        <option value="3">3 遍</option>
+        <option value="4">4 遍</option>
+        <option value="5">5 遍</option>
+      </select>
+    </div>
+
+    <div class="row">
+      <span class="k">句间停顿</span>
+      <div style="display:flex;align-items:center;gap:10px">
+        <input type="range" id="setPause" min="0" max="10" step="0.5">
+        <span class="v" id="pauseVal">2.0s</span>
+      </div>
+    </div>
+
+    <div class="row">
+      <span class="k">主题</span>
+      <select id="setTheme">
+        <option value="auto">跟随系统</option>
+        <option value="light">浅色</option>
+        <option value="dark">深色</option>
+      </select>
+    </div>
+
+    <button id="settingsClose" class="btn primary close">完成</button>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>
