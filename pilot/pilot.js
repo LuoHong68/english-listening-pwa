@@ -415,7 +415,7 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
-const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
+const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 2, rate: 1, enTimes: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
 
 function radioStop() {
   R.playing = false;
@@ -433,7 +433,7 @@ function radioPlaySrc(src) {
     if (!R.playing) return res();
     R.resolvePlay = res;
     radioAudio.src = src;
-    radioAudio.playbackRate = 1;
+    radioAudio.playbackRate = R.rate;
     radioAudio.onended = () => { R.resolvePlay = null; res(); };
     radioAudio.onerror = () => { R.resolvePlay = null; res(); };
     radioAudio.play().catch(() => { R.resolvePlay = null; res(); });
@@ -449,7 +449,8 @@ function radioRender() {
   const it = S.items[R.idx];
   if (!it) return;
   const modes = { en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
-  $('#radioIdx').textContent = `${R.idx + 1} / ${S.items.length} · ${modes[R.mode]} · ${S.accent === 'us' ? '美音' : '英音'}`;
+  const modeLabel = R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)` : modes[R.mode];
+  $('#radioIdx').textContent = `${R.idx + 1} / ${S.items.length} · ${modeLabel} · ${R.rate}x · ${S.accent === 'us' ? '美音' : '英音'}`;
   $('#radioText').textContent = it.text;
   $('#radioZh').textContent = it.zh || '';
   $$('#radioModes .state').forEach(b => b.classList.toggle('on', b.dataset.rm === R.mode));
@@ -469,8 +470,10 @@ async function radioLoop() {
       await radioPlaySrc(en); if (token !== R.token) return;
       await radioWait(600); if (token !== R.token) return;
       await radioPlaySrc(zh); if (token !== R.token) return;
-      await radioWait(600); if (token !== R.token) return;
-      await radioPlaySrc(en); if (token !== R.token) return;
+      if (R.enTimes >= 2) {
+        await radioWait(600); if (token !== R.token) return;
+        await radioPlaySrc(en); if (token !== R.token) return;
+      }
       await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else {
       await radioPlaySrc(zh); if (token !== R.token) return;
@@ -501,7 +504,28 @@ function radioToggle() {
   if (R.playing) { radioStop(); } else { radioStart(); }
   radioRender();
 }
+function radioSavePrefs() {
+  try {
+    localStorage.setItem('elp_pilot_radio', JSON.stringify({
+      pause: R.pause, rate: R.rate, enTimes: R.enTimes, loop: R.loop
+    }));
+  } catch (e) {}
+}
+function radioLoadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem('elp_pilot_radio') || '{}');
+    if ([1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
+    if ([0.8, 1, 1.2].indexOf(Number(p.rate)) >= 0) R.rate = Number(p.rate);
+    if ([1, 2].indexOf(Number(p.enTimes)) >= 0) R.enTimes = Number(p.enTimes);
+    if (typeof p.loop === 'boolean') R.loop = p.loop;
+  } catch (e) {}
+}
 function radioBind() {
+  radioLoadPrefs();
+  $('#radioPause').value = String(R.pause);
+  $('#radioRate').value = String(R.rate);
+  $('#radioEnTimes').value = String(R.enTimes);
+  $('#radioLoop').checked = R.loop;
   $('#radioBtn').addEventListener('click', () => {
     $('#radioPanel').hidden = false;
     radioRender();
@@ -520,8 +544,18 @@ function radioBind() {
     R.mode = b.dataset.rm;
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
   }));
-  $('#radioPause').addEventListener('change', e => { R.pause = Number(e.target.value) || 2; });
-  $('#radioLoop').addEventListener('change', e => { R.loop = e.target.checked; });
+  $('#radioPause').addEventListener('change', e => { R.pause = Number(e.target.value) || 2; radioSavePrefs(); radioRender(); });
+  $('#radioRate').addEventListener('change', e => {
+    R.rate = Number(e.target.value) || 1;
+    try { radioAudio.playbackRate = R.rate; } catch (err) {}
+    radioSavePrefs(); radioRender();
+  });
+  $('#radioEnTimes').addEventListener('change', e => {
+    R.enTimes = Number(e.target.value) === 1 ? 1 : 2;
+    radioSavePrefs();
+    if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  });
+  $('#radioLoop').addEventListener('change', e => { R.loop = e.target.checked; radioSavePrefs(); });
 }
 
 /* ---------- 按钮按下反馈（iOS 需要 touchstart 才稳定触发 :active；同时加 .pressing 兜底） ---------- */
