@@ -3,12 +3,12 @@
  * - 音频：cache-first，播放过的才缓存（支持离线复听）
  * - 独立缓存名，不与主站 elp-shell-v3 混用
  */
-const VERSION = 'elp-pilot-v7';
+const VERSION = 'elp-pilot-v8';
 const SHELL = [
   './',
   'index.html',
-  'pilot.css?v=8',
-  'pilot.js?v=8',
+  'pilot.css?v=9',
+  'pilot.js?v=9',
   'data.json',
 ];
 

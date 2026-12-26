@@ -505,19 +505,20 @@ async function radioLoop() {
     radioRender();
     const en = `audio/${S.accent}/${it.id}.mp3`;
     const zh = `audio/zh/${it.id}.mp3`;
+    const gap = R.pause === 0 ? 0 : 600;   // 句内切换间隔：0 秒时也不额外等待
     if (R.mode === 'en_pause_en') {
       const times = Math.max(1, R.enPauseTimes || 1);
       for (let k = 0; k < times; k++) {
         await radioPlaySrc(en); if (token !== R.token) return;
-        if (k < times - 1) { await radioWait(600); if (token !== R.token) return; }
+        if (k < times - 1) { await radioWait(gap); if (token !== R.token) return; }
       }
       await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else if (R.mode === 'en_zh_en') {
       await radioPlaySrc(en); if (token !== R.token) return;
-      await radioWait(600); if (token !== R.token) return;
+      await radioWait(gap); if (token !== R.token) return;
       await radioPlaySrc(zh); if (token !== R.token) return;
       if (R.enTimes >= 2) {
-        await radioWait(600); if (token !== R.token) return;
+        await radioWait(gap); if (token !== R.token) return;
         await radioPlaySrc(en); if (token !== R.token) return;
       }
       await radioWait(R.pause * 1000); if (token !== R.token) return;
@@ -525,7 +526,7 @@ async function radioLoop() {
       await radioPlaySrc(zh); if (token !== R.token) return;
       await radioWait(R.pause * 1000); if (token !== R.token) return;
       await radioPlaySrc(en); if (token !== R.token) return;
-      await radioWait(Math.max(1500, R.pause * 500)); if (token !== R.token) return;
+      await radioWait(R.pause * 500); if (token !== R.token) return;
     }
     if (token !== R.token) return;
     R.idx++;
