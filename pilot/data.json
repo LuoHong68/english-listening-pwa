@@ -1,0 +1,72 @@
+[
+  {
+    "id": "s4_54_160",
+    "stage": "第四阶段",
+    "section": "第54部分 了解城市地标",
+    "type": "sentence",
+    "category": "短句",
+    "text": "Hurry, get on!",
+    "zh": "快点，上车！",
+    "chunks": ["Hurry,", "get on!"],
+    "sceneHint": "在车站赶车，催促同伴上车。",
+    "keywords": ["hurry", "get on"],
+    "tip": "get on = 上车（公交、火车等）；get off = 下车。"
+  },
+  {
+    "id": "s4_54_016",
+    "stage": "第四阶段",
+    "section": "第54部分 了解城市地标",
+    "type": "sentence",
+    "category": "长句",
+    "text": "If you walk north for two blocks, you'll find a subway station. You'll be able to get on a train to the museum from there.",
+    "zh": "如果你向北走两个街区，就会看到一个地铁站。你可以从那里坐火车去博物馆。",
+    "chunks": [
+      "If you walk north for two blocks,",
+      "you'll find a subway station.",
+      "You'll be able to get on a train",
+      "to the museum from there."
+    ],
+    "sceneHint": "在城里问路、指路，说明方向和距离。",
+    "keywords": ["north", "two blocks", "subway station", "train", "museum"],
+    "tip": "walk north 向北走；for two blocks 两个街区；be able to 能够。"
+  },
+  {
+    "id": "s4_54_168",
+    "stage": "第四阶段",
+    "section": "第54部分 了解城市地标",
+    "type": "sentence",
+    "category": "连读/弱读",
+    "text": "How do you feel about taking the subway?",
+    "zh": "你觉得坐地铁怎么样？",
+    "chunks": ["How do you feel about", "taking the subway?"],
+    "sceneHint": "讨论交通方式，征求朋友的意见。",
+    "keywords": ["feel about", "subway"],
+    "tip": "How do you feel about + 名词/动名词？用来征求对方意见；about 后动词用 -ing。"
+  },
+  {
+    "id": "s4_54_202",
+    "stage": "第四阶段",
+    "section": "第54部分 了解城市地标",
+    "type": "sentence",
+    "category": "否定",
+    "text": "You can't get on without a ticket.",
+    "zh": "没有票你不能上车。",
+    "chunks": ["You can't get on", "without a ticket."],
+    "sceneHint": "乘车前被提醒要买票。",
+    "keywords": ["can't", "get on", "ticket"],
+    "tip": "注意否定 can't；without a ticket = 没有票。"
+  },
+  {
+    "id": "s4_54_103",
+    "stage": "第四阶段",
+    "section": "第54部分 了解城市地标",
+    "type": "sentence",
+    "category": "情景问答",
+    "text": "Excuse me, can I exchange money here?",
+    "zh": "打扰一下，我可以在这里换钱吗？",
+    "chunks": ["Excuse me,", "can I exchange money here?"],
+    "sceneHint": "在国外旅行，到兑换点或银行询问能否换钱。",
+    "keywords": ["exchange", "money", "here"],
+    "tip": "exchange money 换钱；Excuse me 用于礼貌地引起对方注意。"
+  }
+]

@@ -1,0 +1,164 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<title>听说试点 · 第四阶段第54部分</title>
+<link rel="stylesheet" href="pilot.css?v=2">
+<script>
+/* 注册试点页自己的 SW（更具体的作用域会接管 /pilot/ 下的请求，避免被主站 SW 缓存旧文件） */
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js', { scope: './' }).catch(function () {});
+}
+</script>
+</head>
+<body>
+
+<header class="top">
+  <div class="titles">
+    <div class="t1">听说试点</div>
+    <div class="t2">第四阶段 · 第54部分 · 了解城市地标</div>
+  </div>
+  <div class="top-right">
+    <button id="accentBtn" class="mini">美音</button>
+    <button id="radioBtn" class="mini">随身听</button>
+    <button id="recordsBtn" class="mini">记录</button>
+  </div>
+</header>
+
+<main>
+  <div class="progress">
+    <span id="idxText">1 / 5</span>
+    <span id="catText" class="cat"></span>
+  </div>
+
+  <!-- 句子训练卡 -->
+  <section class="card">
+    <button id="playBtn" class="play-main">▶ 播放</button>
+
+    <div class="hint-row">
+      <button id="slowBtn" class="hint">慢速</button>
+      <button id="chunkBtn" class="hint">分段</button>
+      <button id="sceneBtn" class="hint">场景</button>
+      <button id="kwBtn" class="hint">关键词</button>
+      <button id="enBtn" class="hint">英文</button>
+      <button id="zhBtn" class="hint">中文</button>
+    </div>
+
+    <div id="hintBox" class="hint-box" hidden></div>
+
+    <div id="textBox" class="text-box" hidden>
+      <div id="enText" class="en"></div>
+      <div id="zhText" class="zh"></div>
+    </div>
+
+    <div id="tipBox" class="tip" hidden></div>
+  </section>
+
+  <!-- 听力自评 -->
+  <section class="block">
+    <div class="label">这句听懂了？</div>
+    <div class="row3">
+      <button class="state" data-listen="none">没听懂</button>
+      <button class="state" data-listen="partial">听懂一部分</button>
+      <button class="state" data-listen="full">完全听懂</button>
+    </div>
+    <div class="note" id="listenNote"></div>
+  </section>
+
+  <!-- 无字幕复测 -->
+  <section class="block">
+    <div class="label">无字幕复测（隐藏文字，正常语速再听一遍）</div>
+    <button id="retestBtn" class="btn wide">🔁 无字幕复测</button>
+    <div class="row2" id="retestRow" hidden>
+      <button class="state" data-retest="pass">能听懂</button>
+      <button class="state" data-retest="fail">还不能</button>
+    </div>
+    <div class="note" id="retestNote"></div>
+  </section>
+
+  <!-- 跟读录音 -->
+  <section class="block">
+    <div class="label">跟读录音对比</div>
+    <div class="row2">
+      <button id="recBtn" class="btn">🎙 开始录音</button>
+      <button id="playMineBtn" class="btn" disabled>▶ 我的录音</button>
+    </div>
+    <div class="row2 second">
+      <button id="playOrigBtn" class="btn">▶ 原声</button>
+      <button id="compareBtn" class="btn" disabled>🔁 原声→我的</button>
+    </div>
+    <div class="label small">口语自评</div>
+    <div class="row3">
+      <button class="state" data-speak="cant">说不出</button>
+      <button class="state" data-speak="unsure">不太顺</button>
+      <button class="state" data-speak="indep">独立说出</button>
+    </div>
+    <div class="note" id="recNote"></div>
+  </section>
+</main>
+
+<footer class="bottom">
+  <button id="prevBtn" class="nav">← 上一句</button>
+  <button id="nextBtn" class="nav primary">下一句 →</button>
+</footer>
+
+<!-- 记录面板 -->
+<div id="recordsPanel" class="panel" hidden>
+  <div class="panel-in">
+    <div class="panel-head">
+      <b>学习记录（试点）</b>
+      <button id="closePanel" class="mini">关闭</button>
+    </div>
+    <div id="recordsList" class="records-list"></div>
+    <div class="row2">
+      <button id="exportBtn" class="btn">导出记录 JSON</button>
+      <label class="btn file-btn">导入记录<input id="importInput" type="file" accept="application/json" hidden></label>
+    </div>
+    <div class="note">记录保存在本机 IndexedDB；清除浏览器数据会丢失，建议定期导出。</div>
+  </div>
+</div>
+
+<!-- 随身听面板 -->
+<div id="radioPanel" class="panel" hidden>
+  <div class="panel-in">
+    <div class="panel-head">
+      <b>随身听</b>
+      <button id="closeRadio" class="mini">关闭</button>
+    </div>
+    <div class="row3" id="radioModes">
+      <button class="state on" data-rm="en_pause_en">英停英</button>
+      <button class="state" data-rm="en_zh_en">英中英</button>
+      <button class="state" data-rm="zh_pause_en">中停英</button>
+    </div>
+    <div class="radio-now">
+      <div id="radioIdx" class="progress"></div>
+      <div id="radioText" class="radio-text"></div>
+      <div id="radioZh" class="radio-zh"></div>
+    </div>
+    <div class="row2">
+      <button id="radioPrev" class="btn">← 上一句</button>
+      <button id="radioToggle" class="btn primary">▶ 开始</button>
+      <button id="radioNext" class="btn">下一句 →</button>
+    </div>
+    <div class="row2 second">
+      <label class="radio-opt">停顿
+        <select id="radioPause">
+          <option value="2">2 秒</option>
+          <option value="4" selected>4 秒</option>
+          <option value="6">6 秒</option>
+          <option value="8">8 秒</option>
+        </select>
+      </label>
+      <label class="radio-opt"><input type="checkbox" id="radioLoop" checked> 循环播放</label>
+    </div>
+    <div class="note">英停英 = 听理解（听 → 停顿 → 下一句）；中停英 = 开口表达（中文提示 → 停顿 → 英文）；英中英 = 听 + 核对。关掉屏幕/放进兜里也会继续播（需浏览器允许后台播放）。</div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="pilot.js?v=2"></script>
+</body>
+</html>
