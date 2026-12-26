@@ -415,7 +415,7 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
-const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
+const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, enPauseTimes: 1, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
 
 function radioStop() {
   R.playing = false;
@@ -449,7 +449,8 @@ function radioRender() {
   const it = S.items[R.idx];
   if (!it) return;
   const modes = { en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
-  const modeLabel = R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)` : modes[R.mode];
+  const modeLabel = R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)`
+    : (R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : modes[R.mode]);
   $('#radioIdx').textContent = `${R.idx + 1} / ${S.items.length} · ${modeLabel} · ${R.rate}x · ${S.accent === 'us' ? '美音' : '英音'}`;
   $('#radioText').textContent = it.text;
   $('#radioZh').textContent = it.zh || '';
@@ -464,7 +465,11 @@ async function radioLoop() {
     const en = `audio/${S.accent}/${it.id}.mp3`;
     const zh = `audio/zh/${it.id}.mp3`;
     if (R.mode === 'en_pause_en') {
-      await radioPlaySrc(en); if (token !== R.token) return;
+      const times = Math.max(1, R.enPauseTimes || 1);
+      for (let k = 0; k < times; k++) {
+        await radioPlaySrc(en); if (token !== R.token) return;
+        if (k < times - 1) { await radioWait(600); if (token !== R.token) return; }
+      }
       await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else if (R.mode === 'en_zh_en') {
       await radioPlaySrc(en); if (token !== R.token) return;
@@ -507,7 +512,7 @@ function radioToggle() {
 function radioSavePrefs() {
   try {
     localStorage.setItem('elp_pilot_radio', JSON.stringify({
-      pause: R.pause, rate: R.rate, enTimes: R.enTimes, loop: R.loop
+      pause: R.pause, rate: R.rate, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes, loop: R.loop
     }));
   } catch (e) {}
 }
@@ -517,6 +522,7 @@ function radioLoadPrefs() {
     if ([0, 1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
     if ([0.8, 1, 1.2].indexOf(Number(p.rate)) >= 0) R.rate = Number(p.rate);
     if ([1, 2].indexOf(Number(p.enTimes)) >= 0) R.enTimes = Number(p.enTimes);
+    if ([1, 2, 3].indexOf(Number(p.enPauseTimes)) >= 0) R.enPauseTimes = Number(p.enPauseTimes);
     if (typeof p.loop === 'boolean') R.loop = p.loop;
   } catch (e) {}
 }
@@ -525,6 +531,7 @@ function radioBind() {
   $('#radioPause').value = String(R.pause);
   $('#radioRate').value = String(R.rate);
   $('#radioEnTimes').value = String(R.enTimes);
+  $('#radioEnPauseTimes').value = String(R.enPauseTimes);
   $('#radioLoop').checked = R.loop;
   $('#radioBtn').addEventListener('click', () => {
     $('#radioPanel').hidden = false;
@@ -556,6 +563,12 @@ function radioBind() {
   });
   $('#radioEnTimes').addEventListener('change', e => {
     R.enTimes = Number(e.target.value) === 1 ? 1 : 2;
+    radioSavePrefs();
+    if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  });
+  $('#radioEnPauseTimes').addEventListener('change', e => {
+    const v = Number(e.target.value);
+    R.enPauseTimes = ([1, 2, 3].indexOf(v) >= 0) ? v : 1;
     radioSavePrefs();
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
   });
