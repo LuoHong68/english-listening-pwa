@@ -432,11 +432,19 @@ function radioPlaySrc(src) {
   return new Promise(res => {
     if (!R.playing) return res();
     R.resolvePlay = res;
-    radioAudio.src = src;
+    // 同一句重复播放时 src 不变：iOS Safari 不会自动重播，必须回到开头并 load()
+    if (radioAudio.dataset.src === src) {
+      try { radioAudio.currentTime = 0; } catch (e) {}
+      try { radioAudio.load(); } catch (e) {}
+    } else {
+      radioAudio.dataset.src = src;
+      radioAudio.src = src;
+    }
     radioAudio.playbackRate = R.rate;
     radioAudio.onended = () => { R.resolvePlay = null; res(); };
     radioAudio.onerror = () => { R.resolvePlay = null; res(); };
-    radioAudio.play().catch(() => { R.resolvePlay = null; res(); });
+    const p = radioAudio.play();
+    if (p && p.catch) p.catch(() => { R.resolvePlay = null; res(); });
   });
 }
 function radioWait(ms) {
