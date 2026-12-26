@@ -3,19 +3,34 @@
  * - 音频：cache-first，播放过的才缓存（支持离线复听）
  * - 独立缓存名，不与主站 elp-shell-v3 混用
  */
-const VERSION = 'elp-pilot-v6';
+const VERSION = 'elp-pilot-v7';
 const SHELL = [
   './',
   'index.html',
-  'pilot.css?v=7',
-  'pilot.js?v=7',
+  'pilot.css?v=8',
+  'pilot.js?v=8',
   'data.json',
 ];
 
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(VERSION).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(VERSION);
+    await cache.addAll(SHELL);
+    // 试点音频总量不到 1MB：安装时把 5 句的美/英/分段/中文音频全部预缓存，点播放即出声
+    try {
+      const data = await (await fetch('data.json')).json();
+      const urls = [];
+      data.forEach(it => {
+        ['us', 'gb'].forEach(acc => {
+          urls.push(`audio/${acc}/${it.id}.mp3`);
+          (it.chunks || []).forEach((_, i) => urls.push(`audio/${acc}/${it.id}_c${i + 1}.mp3`));
+        });
+        urls.push(`audio/zh/${it.id}.mp3`);
+      });
+      await Promise.all(urls.map(u => cache.add(u).catch(() => {})));
+    } catch (e) {}
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', event => {

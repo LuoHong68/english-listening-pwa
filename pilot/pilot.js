@@ -50,6 +50,8 @@ let cur = null;            // 当前句的状态
 const MEM = {};            // 本次会话内的记录缓存（同步恢复用）
 let audio = new Audio();   // 主播放器
 let recAudio = new Audio();
+audio.preload = 'auto';
+recAudio.preload = 'auto';
 let playToken = 0;
 let recorder = null, recStream = null, recChunks = [], recStart = 0;
 
@@ -58,6 +60,30 @@ function freshState() {
 }
 
 /* ---------- 音频 ---------- */
+function audioSet(el, url) {
+  if (el.dataset.src === url) return false;
+  el.dataset.src = url;
+  el.src = url;
+  return true;
+}
+function preloadCurrentAudio() {
+  const item = S.items[S.idx];
+  if (!item) return;
+  const url = `audio/${S.accent}/${item.id}.mp3`;
+  if (audioSet(audio, url)) { try { audio.load(); } catch (e) {} }
+}
+// 首屏加载后把 5 句的全部音频（美/英 + 分段 + 中文）预热进缓存，之后按播放键基本即点即出
+function warmAudioCache() {
+  const urls = [];
+  S.items.forEach(it => {
+    ['us', 'gb'].forEach(acc => {
+      urls.push(`audio/${acc}/${it.id}.mp3`);
+      (it.chunks || []).forEach((_, i) => urls.push(`audio/${acc}/${it.id}_c${i + 1}.mp3`));
+    });
+    urls.push(`audio/zh/${it.id}.mp3`);
+  });
+  urls.forEach(u => { fetch(u, { cache: 'force-cache' }).catch(() => {}); });
+}
 function stopAudio() {
   playToken++;
   audio.onended = null;
@@ -68,7 +94,11 @@ function playNormal(rate) {
   stopAudio();
   const token = ++playToken;
   const item = S.items[S.idx];
-  audio.src = `audio/${S.accent}/${item.id}.mp3`;
+  const url = `audio/${S.accent}/${item.id}.mp3`;
+  if (!audioSet(audio, url)) {
+    try { audio.currentTime = 0; } catch (e) {}
+    if (audio.ended) { try { audio.load(); } catch (e) {} }
+  }
   audio.playbackRate = rate || 1;
   cur.plays = (cur.plays || 0) + 1;
   audio.play().catch(() => {});
@@ -84,7 +114,7 @@ function playChunks() {
   const next = () => {
     if (token !== playToken || i >= chunks.length) { audio.onended = null; return; }
     const idx = i; i++;
-    audio.src = `audio/${S.accent}/${item.id}_c${idx + 1}.mp3`;
+    audioSet(audio, `audio/${S.accent}/${item.id}_c${idx + 1}.mp3`);
     audio.playbackRate = 1;
     audio.onended = () => { if (token === playToken) next(); };
     audio.play().catch(() => { if (token === playToken) next(); });
@@ -97,7 +127,8 @@ function playOriginalThenMine() {
   stopAudio();
   const token = ++playToken;
   const item = S.items[S.idx];
-  audio.src = `audio/${S.accent}/${item.id}.mp3`;
+  audioSet(audio, `audio/${S.accent}/${item.id}.mp3`);
+  try { audio.currentTime = 0; } catch (e) {}
   audio.playbackRate = 1;
   audio.onended = () => {
     if (token !== playToken) return;
@@ -158,6 +189,7 @@ function renderItem() {
   cur = freshState();
   stopAudio();
   recAudio.pause();
+  preloadCurrentAudio();
 
   $('#idxText').textContent = `${S.idx + 1} / ${S.items.length}`;
   $('#catText').textContent = item.category || '';
@@ -415,6 +447,7 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
+radioAudio.preload = 'auto';
 const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, enPauseTimes: 1, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
 
 function radioStop() {
@@ -544,6 +577,11 @@ function radioBind() {
   $('#radioBtn').addEventListener('click', () => {
     $('#radioPanel').hidden = false;
     radioRender();
+    const it = S.items[R.idx];
+    if (it) {
+      const u = `audio/${S.accent}/${it.id}.mp3`;
+      if (audioSet(radioAudio, u)) { try { radioAudio.load(); } catch (e) {} }
+    }
   });
   $('#closeRadio').addEventListener('click', () => { radioStop(); $('#radioPanel').hidden = true; });
   $('#radioToggle').addEventListener('click', radioToggle);
@@ -617,6 +655,7 @@ async function boot() {
   }
   S.idx = 0;
   renderItem();
+  setTimeout(warmAudioCache, 200);
   document.documentElement.dataset.ready = '1';
 }
 boot();
