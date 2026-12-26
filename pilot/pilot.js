@@ -415,7 +415,7 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
-const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 2, rate: 1, enTimes: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
+const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
 
 function radioStop() {
   R.playing = false;
@@ -514,7 +514,7 @@ function radioSavePrefs() {
 function radioLoadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('elp_pilot_radio') || '{}');
-    if ([1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
+    if ([0, 1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
     if ([0.8, 1, 1.2].indexOf(Number(p.rate)) >= 0) R.rate = Number(p.rate);
     if ([1, 2].indexOf(Number(p.enTimes)) >= 0) R.enTimes = Number(p.enTimes);
     if (typeof p.loop === 'boolean') R.loop = p.loop;
@@ -544,7 +544,11 @@ function radioBind() {
     R.mode = b.dataset.rm;
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
   }));
-  $('#radioPause').addEventListener('change', e => { R.pause = Number(e.target.value) || 2; radioSavePrefs(); radioRender(); });
+  $('#radioPause').addEventListener('change', e => {
+    const v = Number(e.target.value);
+    R.pause = ([0, 1, 2, 4].indexOf(v) >= 0) ? v : 1;
+    radioSavePrefs(); radioRender();
+  });
   $('#radioRate').addEventListener('change', e => {
     R.rate = Number(e.target.value) || 1;
     try { radioAudio.playbackRate = R.rate; } catch (err) {}
