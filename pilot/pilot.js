@@ -415,7 +415,7 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
-const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 4, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
+const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 2, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
 
 function radioStop() {
   R.playing = false;
@@ -520,8 +520,22 @@ function radioBind() {
     R.mode = b.dataset.rm;
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
   }));
-  $('#radioPause').addEventListener('change', e => { R.pause = Number(e.target.value) || 4; });
+  $('#radioPause').addEventListener('change', e => { R.pause = Number(e.target.value) || 2; });
   $('#radioLoop').addEventListener('change', e => { R.loop = e.target.checked; });
+}
+
+/* ---------- 按钮按下反馈（iOS 需要 touchstart 才稳定触发 :active；同时加 .pressing 兜底） ---------- */
+function bindPressFeedback() {
+  document.addEventListener('touchstart', () => {}, { passive: true });
+  const SEL = 'button, label.btn';
+  document.addEventListener('pointerdown', e => {
+    const b = e.target && e.target.closest && e.target.closest(SEL);
+    if (b) b.classList.add('pressing');
+  }, true);
+  const clear = () => document.querySelectorAll('.pressing').forEach(b => b.classList.remove('pressing'));
+  ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(ev =>
+    document.addEventListener(ev, clear, true));
+  window.addEventListener('blur', clear);
 }
 
 /* ---------- 启动 ---------- */
@@ -532,6 +546,7 @@ async function boot() {
   } catch (e) {}
   $('#accentBtn').textContent = S.accent === 'us' ? '美音' : '英音';
 
+  bindPressFeedback();
   bindEvents();
   radioBind();
   try {
