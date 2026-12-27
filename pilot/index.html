@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f5f7">
 <title>听说试点 · 第四阶段第54部分</title>
-<link rel="stylesheet" href="pilot.css?v=12">
+<link rel="stylesheet" href="pilot.css?v=13">
 <script>
 /* 注册试点页自己的 SW（更具体的作用域会接管 /pilot/ 下的请求，避免被主站 SW 缓存旧文件） */
 if ('serviceWorker' in navigator) {
@@ -18,7 +18,7 @@ if ('serviceWorker' in navigator) {
 <header class="top">
   <div class="titles">
     <div class="t1">听说试点</div>
-    <div class="t2">第四阶段 · 第54部分 · 了解城市地标</div>
+    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v13</span></div>
   </div>
   <div class="top-right">
     <button id="accentBtn" class="mini">美音</button>
@@ -30,6 +30,7 @@ if ('serviceWorker' in navigator) {
 <main>
   <div class="progress">
     <span id="idxText">1 / 5</span>
+    <span id="audioState" class="note" style="margin:0"></span>
     <span id="catText" class="cat"></span>
   </div>
 
@@ -183,6 +184,6 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="pilot.js?v=12"></script>
+<script src="pilot.js?v=13"></script>
 </body>
 </html>

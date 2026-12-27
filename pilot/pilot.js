@@ -62,6 +62,29 @@ const BLOBS = {};          // 路径 -> blob: URL
 const BLOB_LOADING = {};
 let blobQueue = [];
 let blobBusy = 0;
+const BLOB_CONCURRENCY = 8;
+function allAudioPaths(acc) {
+  const other = acc === 'us' ? 'gb' : 'us';
+  const out = [];
+  S.items.forEach(it => {
+    out.push(`audio/${acc}/${it.id}.mp3`, `audio/zh/${it.id}.mp3`);
+    (it.chunks || []).forEach((_, i) => out.push(`audio/${acc}/${it.id}_c${i + 1}.mp3`));
+    out.push(`audio/${other}/${it.id}.mp3`);
+    (it.chunks || []).forEach((_, i) => out.push(`audio/${other}/${it.id}_c${i + 1}.mp3`));
+  });
+  return out;
+}
+function updateAudioState() {
+  const el = document.getElementById('audioState');
+  if (!el || !S.items.length) return;
+  const paths = allAudioPaths(S.accent);
+  let done = 0;
+  paths.forEach(p => { if (BLOBS[p]) done++; });
+  const total = paths.length;
+  if (done >= total) { el.textContent = '音频已就绪（可离线）'; el.className = 'note ok'; }
+  else if (blobQueue.length === 0 && blobBusy === 0) { el.textContent = `音频已缓存 ${done}/${total}（其余需要联网）`; el.className = 'note warn'; }
+  else { el.textContent = `音频预载中 ${done}/${total}`; el.className = 'note'; }
+}
 function loadBlob(path) {
   if (BLOBS[path]) return Promise.resolve(BLOBS[path]);
   if (BLOB_LOADING[path]) return BLOB_LOADING[path];
@@ -77,10 +100,10 @@ function loadBlob(path) {
   return BLOB_LOADING[path];
 }
 function pumpBlobs() {
-  while (blobBusy < 3 && blobQueue.length) {
+  while (blobBusy < BLOB_CONCURRENCY && blobQueue.length) {
     const path = blobQueue.shift();
     blobBusy++;
-    loadBlob(path).finally(() => { blobBusy--; pumpBlobs(); });
+    loadBlob(path).finally(() => { blobBusy--; updateAudioState(); pumpBlobs(); });
   }
 }
 function enqueueBlob(path) {
@@ -88,19 +111,20 @@ function enqueueBlob(path) {
   blobQueue.push(path);
   pumpBlobs();
 }
-// 预取顺序：当前句整句+分段 → 当前音色全部整句+中文（随身听用）→ 其余分段 → 另一音色
+// 预取顺序：当前句整句 → 全部整句+中文（随身听用）→ 当前句分段 → 其余分段 → 另一音色
 function prefetchAudio() {
   const cur = S.items[S.idx];
   if (!cur) return;
   const acc = S.accent, other = acc === 'us' ? 'gb' : 'us';
   enqueueBlob(`audio/${acc}/${cur.id}.mp3`);
-  (cur.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${cur.id}_c${i + 1}.mp3`));
   S.items.forEach(it => { enqueueBlob(`audio/${acc}/${it.id}.mp3`); enqueueBlob(`audio/zh/${it.id}.mp3`); });
+  (cur.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${cur.id}_c${i + 1}.mp3`));
   S.items.forEach(it => (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${it.id}_c${i + 1}.mp3`)));
   S.items.forEach(it => {
     enqueueBlob(`audio/${other}/${it.id}.mp3`);
     (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${other}/${it.id}_c${i + 1}.mp3`));
   });
+  updateAudioState();
 }
 function audioSrcFor(path) {
   if (BLOBS[path]) return BLOBS[path];
