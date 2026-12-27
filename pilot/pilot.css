@@ -58,6 +58,7 @@ main{max-width:720px; margin:0 auto; padding:12px 14px}
   border:1px solid var(--line); background:var(--bg); font-size:13px; font-weight:700;
 }
 .hint:active,.hint.pressing{background:var(--accent); color:#fff; border-color:var(--accent); transform:translateY(1px)}
+.hint.on{background:var(--accent); color:#fff; border-color:var(--accent)}
 
 .hint-box{
   margin-top:12px; background:var(--accent-soft); border-radius:12px; padding:10px 12px;

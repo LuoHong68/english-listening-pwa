@@ -54,7 +54,7 @@ let playToken = 0;
 let recorder = null, recStream = null, recChunks = [], recStart = 0;
 
 function freshState() {
-  return { listen: null, listenIndependent: null, hints: [], retest: null, speak: null, plays: 0, recUrl: null };
+  return { listen: null, listenIndependent: null, hints: [], visibleHints: [], retest: null, speak: null, plays: 0, recUrl: null };
 }
 
 /* ---------- 音频：本机 Blob 缓存（预取后播放零等待） ---------- */
@@ -263,6 +263,7 @@ function applyRecord(rec) {
   cur.listen = rec.listen || null;
   cur.listenIndependent = rec.listenIndependent;
   cur.hints = (rec.hints || []).slice();
+  cur.visibleHints = (rec.visibleHints || rec.hints || []).slice();
   cur.retest = rec.retest || null;
   cur.speak = rec.speak || null;
   cur.plays = rec.plays || 0;
@@ -273,7 +274,7 @@ function applyRecord(rec) {
 
 function applyHintsUI() {
   const item = S.items[S.idx];
-  const h = cur.hints;
+  const h = cur.visibleHints || cur.hints;
   let lines = [];
   if (h.includes('scene')) lines.push('场景：' + item.sceneHint);
   if (h.includes('kw')) lines.push('关键词：' + (item.keywords || []).join(' / '));
@@ -291,6 +292,11 @@ function applyHintsUI() {
   $('#enText').hidden = !showEn;
   $('#zhText').hidden = !showZh;
   $('#tipBox').hidden = !showZh;
+  const map = { slowBtn: 'slow', ipaBtn: 'ipa', chunkBtn: 'chunk', sceneBtn: 'scene', kwBtn: 'kw', enBtn: 'en', zhBtn: 'zh' };
+  Object.keys(map).forEach(id => {
+    const b = document.getElementById(id);
+    if (b) b.classList.toggle('on', h.includes(map[id]));
+  });
 }
 
 function syncButtons() {
@@ -334,7 +340,7 @@ function saveCur(immediate) {
   const rec = {
     id: item.id, text: item.text, zh: item.zh, category: item.category,
     listen: cur.listen, listenIndependent: cur.listenIndependent,
-    hints: cur.hints.slice(), retest: cur.retest, speak: cur.speak,
+    hints: cur.hints.slice(), visibleHints: (cur.visibleHints || []).slice(), retest: cur.retest, speak: cur.speak,
     plays: cur.plays || 0, updatedAt: new Date().toISOString()
   };
   MEM[item.id] = rec;
@@ -344,23 +350,32 @@ function saveCur(immediate) {
 }
 
 /* ---------- 提示按钮 ---------- */
-function addHint(name) {
+function toggleHint(name) {
+  if (!cur) return false;
+  if (!cur.visibleHints) cur.visibleHints = [];
+  const vis = cur.visibleHints.indexOf(name);
+  if (vis >= 0) {
+    cur.visibleHints.splice(vis, 1);
+    applyHintsUI();
+    saveCur();
+    return false;
+  }
+  cur.visibleHints.push(name);
   if (!cur.hints.includes(name)) cur.hints.push(name);
   applyHintsUI();
   saveCur();
+  return true;
 }
 function bindEvents() {
   $('#playBtn').addEventListener('click', () => { playNormal(1); });
 
-  $('#slowBtn').addEventListener('click', () => { addHint('slow'); playNormal(0.8); });
-  $('#ipaBtn').addEventListener('click', () => { addHint('ipa'); });
-
-  $('#chunkBtn').addEventListener('click', () => { addHint('chunk'); playChunks(); });
-
-  $('#sceneBtn').addEventListener('click', () => { addHint('scene'); });
-  $('#kwBtn').addEventListener('click', () => { addHint('kw'); });
-  $('#enBtn').addEventListener('click', () => { addHint('en'); });
-  $('#zhBtn').addEventListener('click', () => { addHint('zh'); });
+  $('#slowBtn').addEventListener('click', () => { if (toggleHint('slow')) playNormal(0.8); });
+  $('#ipaBtn').addEventListener('click', () => { toggleHint('ipa'); });
+  $('#chunkBtn').addEventListener('click', () => { if (toggleHint('chunk')) playChunks(); });
+  $('#sceneBtn').addEventListener('click', () => { toggleHint('scene'); });
+  $('#kwBtn').addEventListener('click', () => { toggleHint('kw'); });
+  $('#enBtn').addEventListener('click', () => { toggleHint('en'); });
+  $('#zhBtn').addEventListener('click', () => { toggleHint('zh'); });
 
   $$('[data-listen]').forEach(b => b.addEventListener('click', () => {
     if (!cur) return;
