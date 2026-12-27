@@ -2,15 +2,15 @@
  * - 外壳 / 数据：网络优先，失败回退缓存（避免 cache-first 拿到旧版 pilot.js）
  * - 音频：按 URL 缓存完整文件（音频元素会带 Range 头，不能直接缓存 206 响应；
  *   这里统一缓存完整 200 响应，收到 Range 请求时从缓存里切片返回 206），支持离线复听
- * - 激活后在后台逐个预热 5 句的音频（顺序请求，不并发轰炸网络）
+ * - 页面按当前句优先，用 3 并发把音频预取成 Blob；预取同时写入这里的缓存
  * - 独立缓存名，不与主站 elp-shell-v3 混用
  */
-const VERSION = 'elp-pilot-v10';
+const VERSION = 'elp-pilot-v11';
 const SHELL = [
   './',
   'index.html',
-  'pilot.css?v=11',
-  'pilot.js?v=11',
+  'pilot.css?v=12',
+  'pilot.js?v=12',
   'data.json',
 ];
 
@@ -25,32 +25,8 @@ self.addEventListener('activate', event => {
     const keys = await caches.keys();
     await Promise.all(keys.filter(k => k.startsWith('elp-pilot-') && k !== VERSION).map(k => caches.delete(k)));
     await self.clients.claim();
-    warmAll();   // 后台顺序预热，不阻塞激活
   })());
 });
-
-async function warmAll() {
-  try {
-    const cache = await caches.open(VERSION);
-    const data = await (await fetch('data.json', { cache: 'no-store' })).json();
-    const list = [];
-    // 按句顺序预热：每句先整句（美/英）和中文，再该句的分段
-    data.forEach(it => {
-      list.push(`audio/us/${it.id}.mp3`, `audio/gb/${it.id}.mp3`, `audio/zh/${it.id}.mp3`);
-      (it.chunks || []).forEach((_, i) => {
-        list.push(`audio/us/${it.id}_c${i + 1}.mp3`, `audio/gb/${it.id}_c${i + 1}.mp3`);
-      });
-    });
-    for (const rel of list) {
-      const abs = new URL(rel, self.registration.scope).href;
-      try {
-        if (await cache.match(abs)) continue;
-        const r = await fetch(abs);
-        if (r && r.status === 200) await cache.put(abs, r);
-      } catch (e) {}
-    }
-  } catch (e) {}
-}
 
 async function getAudio(absUrl) {
   const cache = await caches.open(VERSION);

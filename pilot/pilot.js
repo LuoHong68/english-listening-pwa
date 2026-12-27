@@ -57,14 +57,55 @@ function freshState() {
   return { listen: null, listenIndependent: null, hints: [], retest: null, speak: null, plays: 0, recUrl: null };
 }
 
-/* ---------- 音频 ---------- */
-// 只预取当前句和下一句（各 1 个文件），不并行灌几十个请求
+/* ---------- 音频：本机 Blob 缓存（预取后播放零等待） ---------- */
+const BLOBS = {};          // 路径 -> blob: URL
+const BLOB_LOADING = {};
+let blobQueue = [];
+let blobBusy = 0;
+function loadBlob(path) {
+  if (BLOBS[path]) return Promise.resolve(BLOBS[path]);
+  if (BLOB_LOADING[path]) return BLOB_LOADING[path];
+  BLOB_LOADING[path] = fetch(path).then(r => {
+    if (!r.ok) throw new Error('http ' + r.status);
+    return r.blob();
+  }).then(b => {
+    const u = URL.createObjectURL(b);
+    BLOBS[path] = u;
+    delete BLOB_LOADING[path];
+    return u;
+  }).catch(() => { delete BLOB_LOADING[path]; return null; });
+  return BLOB_LOADING[path];
+}
+function pumpBlobs() {
+  while (blobBusy < 3 && blobQueue.length) {
+    const path = blobQueue.shift();
+    blobBusy++;
+    loadBlob(path).finally(() => { blobBusy--; pumpBlobs(); });
+  }
+}
+function enqueueBlob(path) {
+  if (!path || BLOBS[path] || BLOB_LOADING[path] || blobQueue.indexOf(path) >= 0) return;
+  blobQueue.push(path);
+  pumpBlobs();
+}
+// 预取顺序：当前句整句+分段 → 当前音色全部整句+中文（随身听用）→ 其余分段 → 另一音色
 function prefetchAudio() {
-  const item = S.items[S.idx];
-  if (!item) return;
-  fetch(`audio/${S.accent}/${item.id}.mp3`).catch(() => {});
-  const nx = S.items[S.idx + 1];
-  if (nx) setTimeout(() => { fetch(`audio/${S.accent}/${nx.id}.mp3`).catch(() => {}); }, 400);
+  const cur = S.items[S.idx];
+  if (!cur) return;
+  const acc = S.accent, other = acc === 'us' ? 'gb' : 'us';
+  enqueueBlob(`audio/${acc}/${cur.id}.mp3`);
+  (cur.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${cur.id}_c${i + 1}.mp3`));
+  S.items.forEach(it => { enqueueBlob(`audio/${acc}/${it.id}.mp3`); enqueueBlob(`audio/zh/${it.id}.mp3`); });
+  S.items.forEach(it => (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${it.id}_c${i + 1}.mp3`)));
+  S.items.forEach(it => {
+    enqueueBlob(`audio/${other}/${it.id}.mp3`);
+    (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${other}/${it.id}_c${i + 1}.mp3`));
+  });
+}
+function audioSrcFor(path) {
+  if (BLOBS[path]) return BLOBS[path];
+  enqueueBlob(path);
+  return path;
 }
 function stopAudio() {
   playToken++;
@@ -76,7 +117,7 @@ function playNormal(rate) {
   stopAudio();
   const token = ++playToken;
   const item = S.items[S.idx];
-  audio.src = `audio/${S.accent}/${item.id}.mp3`;
+  audio.src = audioSrcFor(`audio/${S.accent}/${item.id}.mp3`);
   audio.playbackRate = rate || 1;
   cur.plays = (cur.plays || 0) + 1;
   audio.play().catch(() => {});
@@ -92,7 +133,7 @@ function playChunks() {
   const next = () => {
     if (token !== playToken || i >= chunks.length) { audio.onended = null; return; }
     const idx = i; i++;
-    audio.src = `audio/${S.accent}/${item.id}_c${idx + 1}.mp3`;
+    audio.src = audioSrcFor(`audio/${S.accent}/${item.id}_c${idx + 1}.mp3`);
     audio.playbackRate = 1;
     audio.onended = () => { if (token === playToken) next(); };
     audio.play().catch(() => { if (token === playToken) next(); });
@@ -105,7 +146,7 @@ function playOriginalThenMine() {
   stopAudio();
   const token = ++playToken;
   const item = S.items[S.idx];
-  audio.src = `audio/${S.accent}/${item.id}.mp3`;
+  audio.src = audioSrcFor(`audio/${S.accent}/${item.id}.mp3`);
   audio.playbackRate = 1;
   audio.onended = () => {
     if (token !== playToken) return;
@@ -347,6 +388,7 @@ function bindEvents() {
     S.accent = S.accent === 'us' ? 'gb' : 'us';
     $('#accentBtn').textContent = S.accent === 'us' ? '美音' : '英音';
     stopAudio();
+    prefetchAudio();
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
     try { localStorage.setItem('elp_pilot_accent', S.accent); } catch (e) {}
   });
@@ -441,13 +483,14 @@ function radioPlaySrc(src) {
   return new Promise(res => {
     if (!R.playing) return res();
     R.resolvePlay = res;
+    const real = audioSrcFor(src);
     // 同一句重复播放时 src 不变：iOS Safari 不会自动重播，必须回到开头并 load()
-    if (radioAudio.dataset.src === src) {
+    if (radioAudio.dataset.src === real) {
       try { radioAudio.currentTime = 0; } catch (e) {}
       try { radioAudio.load(); } catch (e) {}
     } else {
-      radioAudio.dataset.src = src;
-      radioAudio.src = src;
+      radioAudio.dataset.src = real;
+      radioAudio.src = real;
     }
     radioAudio.playbackRate = R.rate;
     radioAudio.onended = () => { R.resolvePlay = null; res(); };
