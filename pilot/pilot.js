@@ -939,10 +939,18 @@ function dictStartSpeech() {
     D.recognizing = true;
     D.lastFinalIndex = -1;
     const rawEl = $('#dictRaw'); if (rawEl) { rawEl.hidden = true; rawEl.textContent = ''; }
+    const ua = navigator.userAgent || '';
+    const isAppleTouch = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
     rec.lang = S.accent === 'gb' ? 'en-GB' : 'en-US';
-    rec.continuous = true;
+    // iOS/iPadOS 上连续识别(continuous=true)常被服务拒绝，改用单次识别 + onend 自动续听
+    rec.continuous = !isAppleTouch;
     rec.interimResults = true;
     rec.maxAlternatives = 1;
+    {
+      const m0 = $('#dictMsg');
+      m0.textContent = '正在启动语音识别…';
+      m0.className = 'note';
+    }
     rec.onstart = () => {
       const m = $('#dictMsg');
       m.textContent = '🎤 正在听你说英语…说完继续听；点「⏹ 停止」结束';
@@ -990,10 +998,12 @@ function dictStartSpeech() {
       if (code === 'no-speech') return; // 由 onend 自动继续
       if (code === 'aborted') return;
       D.recognizing = false;
-      let tip = '语音识别出错：' + (code || '未知');
-      if (code === 'not-allowed' || code === 'service-not-allowed') tip = '麦克风或语音识别权限被拒绝，请在浏览器设置里允许麦克风';
-      else if (code === 'audio-capture') tip = '没有可用的麦克风';
-      else if (code === 'network') tip = '语音识别需要网络，请检查网络';
+      let tip = '语音识别出错（' + (code || '未知') + '）';
+      if (code === 'not-allowed') tip = '语音识别被拒绝（not-allowed）：请确认已允许麦克风，并检查系统「听写」是否开启';
+      else if (code === 'service-not-allowed') tip = '语音识别服务不可用（service-not-allowed）：请检查系统「听写」/Siri 是否开启，或用 Safari 重试';
+      else if (code === 'audio-capture') tip = '没有可用的麦克风（audio-capture）';
+      else if (code === 'network') tip = '语音识别需要网络，请检查网络（network）';
+      else if (code === 'language-not-supported') tip = '当前设备不支持该英语识别语言（language-not-supported）';
       m.textContent = tip;
       m.className = 'note bad';
       dictUpdateSpeakBtn();
