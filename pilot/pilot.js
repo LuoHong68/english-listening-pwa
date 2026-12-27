@@ -950,6 +950,7 @@ function dictStartSpeech() {
       dictUpdateSpeakBtn();
     };
     rec.onresult = e => {
+      if (D.sr !== rec) return;
       let finals = '', interim = '';
       for (let i = 0; i < e.results.length; i++) {
         if (i <= D.lastFinalIndex) continue;
@@ -971,6 +972,7 @@ function dictStartSpeech() {
         if (!D.done) {
           const m = $('#dictMsg');
           if (r.ok) { m.textContent = `✓ 本次新增 ${after - before} 词，累计 ${after}/${total}`; m.className = 'note ok'; }
+          else if (r.already && !r.bad.length) { m.textContent = `这些词已填过（本次新增 0），继续说`; m.className = 'note'; }
           else if (r.bad.length) { m.textContent = `未匹配：${r.bad.join(' ')}，请再说一次`; m.className = 'note warn'; }
           dictRenderHeader();
           dictUpdateTools();
@@ -982,6 +984,7 @@ function dictStartSpeech() {
       }
     };
     rec.onerror = e => {
+      if (D.sr !== rec) return;
       const code = e && e.error;
       const m = $('#dictMsg');
       if (code === 'no-speech') return; // 由 onend 自动继续
@@ -996,6 +999,7 @@ function dictStartSpeech() {
       dictUpdateSpeakBtn();
     };
     rec.onend = () => {
+      if (D.sr !== rec) return;
       if (D.recognizing && D.open && !D.done) {
         try { rec.start(); return; } catch (e) {}
       }
@@ -1209,8 +1213,25 @@ function dictPlay() {
 }
 function dictProcessBulk(text, opts) {
   const s = D.session;
-  if (!s || D.done) return { ok: 0, bad: [] };
+  if (!s || D.done) return { ok: 0, bad: [], already: 0 };
   const speech = !!(opts && opts.speech);
+  if (speech) {
+    const prevSel = D.sel;
+    const r = DictationLogic.processSpeech(s, text, D.sel);
+    if (D.sel < 0 || (D.sel >= 0 && s.filled[D.sel])) D.sel = dictFirstUnfilledFrom(prevSel >= 0 ? prevSel : -1);
+    const ok = r.newFilled.length, bad = r.unmatched, already = r.already;
+    const msg = $('#dictMsg');
+    if (ok && bad.length) { msg.textContent = `✓ 本次新增 ${ok} 词；未匹配：${bad.join(' ')}，继续说`; msg.className = 'note warn'; }
+    else if (ok) { msg.textContent = `✓ 本次新增 ${ok} 词`; msg.className = 'note ok'; }
+    else if (already) { msg.textContent = `这些词已填过（新增 0），继续说`; msg.className = 'note'; }
+    else if (bad.length) { msg.textContent = `未匹配：${bad.join(' ')}，请再说一次`; msg.className = 'note warn'; }
+    dictClearInput();
+    dictRenderLines();
+    dictRenderHeader();
+    dictUpdateTools();
+    if (DictationLogic.isComplete(s)) dictShowDone('done');
+    return { ok: ok, bad: bad, already: already };
+  }
   const tokens = DictationLogic.splitInput(text);
   let ok = 0;
   const bad = [];
