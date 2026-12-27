@@ -262,8 +262,8 @@ function renderItem() {
 function applyRecord(rec) {
   cur.listen = rec.listen || null;
   cur.listenIndependent = rec.listenIndependent;
-  cur.hints = (rec.hints || []).slice();
-  cur.visibleHints = (rec.visibleHints || rec.hints || []).slice();
+  cur.hints = (rec.hints || []).slice();      // 记录里保留“用过哪些提示”
+  cur.visibleHints = [];                      // 进入句子时提示一律先收起，点了才显示
   cur.retest = rec.retest || null;
   cur.speak = rec.speak || null;
   cur.plays = rec.plays || 0;
