@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<title>本地语音识别测试</title>
+<script>if('serviceWorker' in navigator){navigator.serviceWorker.register('sw.js',{scope:'./'}).catch(function(){});}</script>
+<style>
+:root{--bg:#f4f5f7;--card:#fff;--line:#e3e6ec;--text:#161a22;--sub:#6b7280;--accent:#2f7cf6;--ok:#16a34a;--bad:#e5484d}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;padding:14px;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Helvetica Neue",Arial,sans-serif;font-size:15px;line-height:1.5}
+h3{margin:6px 0 10px;font-size:18px}
+.row{display:flex;gap:8px;margin:8px 0;flex-wrap:wrap}
+button{padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:15px;font-weight:700;flex:1;min-width:100px}
+button.primary{background:var(--accent);color:#fff;border-color:transparent}
+button.rec{background:var(--bad);color:#fff;border-color:transparent}
+button:disabled{opacity:.45}
+select{padding:8px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--text);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px;margin:10px 0}
+#status{font-weight:700}
+#result{font-size:18px;font-weight:800;min-height:1.5em;word-break:break-word}
+.note{font-size:12.5px;color:var(--sub);margin-top:6px}
+#log{font-size:12px;color:var(--sub);white-space:pre-wrap;word-break:break-word;max-height:180px;overflow:auto}
+</style>
+</head>
+<body>
+<h3>本地语音识别测试</h3>
+<div class="card">
+  <div>模型：Whisper tiny.en（量化，约 40MB，首次下载后缓存）</div>
+  <div class="row">
+    <label style="flex:1">模型源
+      <select id="src" style="width:100%;margin-top:4px">
+        <option value="local">本仓库自带（模型 40MB，推荐）</option>
+        <option value="https://hf-mirror.com/">hf-mirror.com（备用）</option>
+        <option value="https://huggingface.co/">huggingface.co（备用）</option>
+      </select>
+    </label>
+  </div>
+  <div class="row">
+    <button id="loadBtn" class="primary">① 加载模型</button>
+    <button id="sampleBtn" disabled>用示例音频识别</button>
+  </div>
+  <div id="status" class="note">准备中…</div>
+</div>
+
+<div class="card">
+  <div class="row">
+    <button id="recBtn" disabled>② 开始录音</button>
+    <button id="stopBtn" disabled>停止并识别</button>
+  </div>
+  <div class="note">录音结束后会自动转成文字；先等模型加载完成。需要 HTTPS、麦克风权限。</div>
+</div>
+
+<div class="card">
+  <div style="font-weight:700">识别结果</div>
+  <div id="result"></div>
+  <audio id="playback" controls hidden style="width:100%;margin-top:8px"></audio>
+  <div id="log" class="note"></div>
+</div>
+
+<div class="row"><button id="backBtn">返回听写页</button></div>
+
+<script type="module">
+import { pipeline, env } from './vendor/tf_esm.js';
+const $ = s => document.querySelector(s);
+const log = m => { $('#log').textContent += (($('#log').textContent ? '\n' : '') + m); $('#log').scrollTop = $('#log').scrollHeight; };
+const setStatus = (m, cls) => { const el = $('#status'); el.textContent = m; el.className = 'note'; if (cls) el.style.color = cls; };
+$('#backBtn').onclick = () => { location.href = './'; };
+
+env.allowLocalModels = false;
+env.useBrowserCache = true;
+env.backends.onnx.wasm.wasmPaths = new URL('./vendor/', location.href).href;
+let transcriber = null;
+let modelLoading = false;
+let recorder = null, recStream = null, chunks = [], recStart = 0;
+
+async function loadModel() {
+  if (transcriber || modelLoading) return transcriber;
+  modelLoading = true;
+  $('#loadBtn').disabled = true;
+  const srcSel = $('#src').value;
+  env.remoteHost = srcSel === 'local' ? new URL('./model/', location.href).href : srcSel;
+  const t0 = performance.now();
+  try {
+    setStatus('正在下载/加载模型…（首次约 40MB，请保持联网）');
+    let last = 0;
+    transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', {
+      quantized: true,
+      progress_callback: p => {
+        if (p && p.status === 'progress' && p.total) {
+          const now = performance.now();
+          if (now - last > 300) {
+            last = now;
+            setStatus(`下载 ${p.file || ''} ${(p.loaded / 1048576).toFixed(1)} / ${(p.total / 1048576).toFixed(1)} MB`);
+          }
+        }
+      }
+    });
+    const sec = ((performance.now() - t0) / 1000).toFixed(1);
+    setStatus(`✓ 模型已就绪（${sec} 秒）`, '#16a34a');
+    log(`模型加载完成：${sec}s`);
+    $('#sampleBtn').disabled = false;
+    $('#recBtn').disabled = false;
+  } catch (e) {
+    modelLoading = false;
+    setStatus('模型加载失败：' + (e && e.message ? e.message : e), '#e5484d');
+    log('load error: ' + (e && e.stack ? e.stack : e));
+    $('#loadBtn').disabled = false;
+    throw e;
+  }
+  modelLoading = false;
+  return transcriber;
+}
+
+async function decodeTo16k(blob) {
+  const buf = await blob.arrayBuffer();
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC();
+  let ab;
+  try { ab = await ac.decodeAudioData(buf); } finally { try { ac.close(); } catch (e) {} }
+  const ch0 = ab.getChannelData(0);
+  const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : null;
+  const ratio = ab.sampleRate / 16000;
+  const outLen = Math.round(ab.duration * 16000);
+  const out = new Float32Array(outLen);
+  for (let i = 0; i < outLen; i++) {
+    const pos = i * ratio, i0 = Math.floor(pos), f = pos - i0;
+    const a = ch0[i0] || 0, b = ch0[i0 + 1] || 0;
+    let v = a + (b - a) * f;
+    if (ch1) { const a2 = ch1[i0] || 0, b2 = ch1[i0 + 1] || 0; v = (v + a2 + (b2 - a2) * f) / 2; }
+    out[i] = v;
+  }
+  return out;
+}
+
+async function transcribeBlob(blob, label) {
+  if (!transcriber) { setStatus('请先加载模型'); return; }
+  try {
+    const t1 = performance.now();
+    setStatus('正在解码音频…');
+    const audio = await decodeTo16k(blob);
+    setStatus(`音频 ${audio.length / 16000 | 0} 秒，正在本地识别…`);
+    const out = await transcriber(audio, { chunk_length_s: 30, stride_length_s: 5 });
+    const ms = Math.round(performance.now() - t1);
+    const text = (out && out.text ? out.text : '').trim();
+    $('#result').textContent = text || '（没有识别出文字）';
+    setStatus(`✓ 识别完成（${ms} ms，音频 ${(audio.length / 16000).toFixed(1)} 秒）`, '#16a34a');
+    log(`${label || '录音'}：${ms}ms -> ${text}`);
+  } catch (e) {
+    setStatus('识别失败：' + (e && e.message ? e.message : e), '#e5484d');
+    log('transcribe error: ' + (e && e.stack ? e.stack : e));
+  }
+}
+
+$('#loadBtn').onclick = () => { loadModel().catch(() => {}); };
+
+$('#sampleBtn').onclick = async () => {
+  setStatus('正在下载示例音频…');
+  try {
+    const r = await fetch('audio/us/s4_54_160.mp3');
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    $('#playback').src = url; $('#playback').hidden = false;
+    await transcribeBlob(blob, '示例 s4_54_160');
+  } catch (e) {
+    setStatus('示例失败：' + e.message, '#e5484d');
+  }
+};
+
+$('#recBtn').onclick = async () => {
+  if (!transcriber) { setStatus('请先加载模型'); return; }
+  try {
+    $('#result').textContent = '';
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    chunks = [];
+    let mime = '';
+    if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
+    else if (MediaRecorder.isTypeSupported('audio/mp4')) mime = 'audio/mp4';
+    recorder = mime ? new MediaRecorder(recStream, { mimeType: mime }) : new MediaRecorder(recStream);
+    recorder.ondataavailable = e => { if (e.data && e.data.size) chunks.push(e.data); };
+    recorder.onstop = async () => {
+      try { if (recStream) recStream.getTracks().forEach(t => t.stop()); } catch (e) {}
+      const type = recorder.mimeType || mime || 'audio/webm';
+      const blob = new Blob(chunks, { type });
+      log(`录音完成：${(blob.size / 1024).toFixed(1)} KB，type=${type}，${((performance.now() - recStart) / 1000).toFixed(1)} 秒`);
+      const url = URL.createObjectURL(blob);
+      $('#playback').src = url; $('#playback').hidden = false;
+      await transcribeBlob(blob, '麦克风录音');
+    };
+    recStart = performance.now();
+    recorder.start();
+    $('#recBtn').disabled = true; $('#stopBtn').disabled = false;
+    $('#recBtn').classList.add('rec'); $('#recBtn').textContent = '● 正在录音…';
+    setStatus('正在录音…说完点「停止并识别」');
+  } catch (e) {
+    setStatus('无法录音：' + (e && e.message ? e.message : e), '#e5484d');
+    log('getUserMedia error: ' + e);
+  }
+};
+
+$('#stopBtn').onclick = () => {
+  if (recorder && recorder.state !== 'inactive') {
+    recorder.stop();
+    $('#stopBtn').disabled = true;
+    $('#recBtn').disabled = false;
+    $('#recBtn').classList.remove('rec');
+    $('#recBtn').textContent = '② 开始录音';
+  }
+};
+
+window.__speechTest = { loadModel, transcribeBlob, decodeTo16k };
+setStatus('点「① 加载模型」开始（首次需联网下载约 40MB）');
+</script>
+</body>
+</html>
