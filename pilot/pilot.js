@@ -887,17 +887,45 @@ function radioBind() {
   });
 }
 
-/* ---------- 听写训练（只听不看） ---------- */
+/* ---------- 听写训练（只听不看）：横线内直接填写 ---------- */
 const dictAudio = new Audio();
-const D = { open: false, idx: 0, session: null, rate: 1, plays: 0, done: false, playing: false, token: 0 };
+const D = {
+  open: false, idx: 0, session: null, rate: 1, plays: 0, done: false, playing: false, token: 0,
+  sel: 0, partialText: '', lastInput: '', flashIdx: -1, flashTimer: null, wasFocused: false
+};
+const DICT_MSG_DEFAULT = '点横线直接打字；空格/回车/✓ 判词；错误会清空这一格';
 
 function dictItem() { return S.items[D.idx]; }
+function dictInputEl() { return $('#dictInput'); }
 function dictStopAudio() {
   D.token++;
   D.playing = false;
   try { dictAudio.pause(); dictAudio.onended = null; dictAudio.currentTime = 0; } catch (e) {}
   const b = $('#dictPlay');
   if (b) b.textContent = '🔊 播放原声';
+}
+function dictFirstUnfilledFrom(from) {
+  const s = D.session;
+  if (!s) return -1;
+  const n = s.filled.length;
+  if (!n) return -1;
+  const start = (typeof from === 'number' && from >= 0) ? from : -1;
+  for (let k = 1; k <= n; k++) {
+    const i = (start + k + n) % n;
+    if (!s.filled[i]) return i;
+  }
+  return -1;
+}
+function dictFindTarget(word) {
+  const s = D.session;
+  if (!s) return -1;
+  const key = DictationLogic.typingForm(word);
+  if (!key) return -1;
+  if (D.sel >= 0 && D.sel < s.filled.length && !s.filled[D.sel] && s.keys[D.sel] === key) return D.sel;
+  for (let i = 0; i < s.keys.length; i++) {
+    if (!s.filled[i] && s.keys[i] === key) return i;
+  }
+  return -1;
 }
 function dictRenderHeader() {
   const it = dictItem();
@@ -925,25 +953,48 @@ function dictRenderLines() {
     for (let i = range[0]; i < range[1]; i++) {
       const sp = document.createElement('span');
       const f = s.filled[i];
-      if (!f) { sp.className = 'dict-word blank'; sp.textContent = '____'; }
-      else {
+      if (f) {
         sp.className = 'dict-word w-' + f.source;
         sp.textContent = s.words[i];
+      } else if (i === D.sel) {
+        sp.className = 'dict-word sel' + (D.partialText ? ' typing' : '');
+        sp.textContent = D.partialText || '';
+        const caret = document.createElement('span');
+        caret.className = 'dict-caret';
+        sp.appendChild(caret);
+      } else {
+        sp.className = 'dict-word blank';
+        sp.textContent = '';
       }
+      if (D.flashIdx === i) sp.classList.add('flash-bad');
+      sp.dataset.i = String(i);
       line.appendChild(sp);
     }
     wrap.appendChild(line);
   });
+  if (D.sel >= 0) {
+    const selEl = wrap.querySelector('.dict-word.sel');
+    if (selEl && selEl.scrollIntoView) {
+      try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) {}
+    }
+  }
 }
 function dictUpdateTools() {
   const s = D.session;
   if (!s) return;
   const st = DictationLogic.stats(s);
-  $('#dictInputRow').hidden = D.done;
   $('#dictToolsRow').hidden = D.done;
   $('#dictMsg').hidden = D.done;
   $('#dictHint').disabled = D.done || st.unfilled === 0;
   $('#dictReveal').disabled = D.done || st.unfilled === 0;
+  $('#dictConfirm').disabled = D.done;
+  $('#dictKeyBtn').disabled = D.done;
+}
+function dictBlur() {
+  const el = dictInputEl();
+  if (el) { try { el.blur(); } catch (e) {} }
+  D.lastInput = '';
+  setTimeout(dictFitKeyboard, 100);
 }
 function dictShowDone(kind) {
   if (D.done) return;
@@ -955,9 +1006,22 @@ function dictShowDone(kind) {
   $('#dictDoneZh').textContent = it.zh || '';
   $('#dictDoneStats').innerHTML = `独立听出：<b>${st.self}</b> / ${st.total} 词<br>提示获得：${st.hint} 词　显示答案：${st.answer} 词<br>原声播放：${D.plays} 遍`;
   $('#dictDone').hidden = false;
+  D.wasFocused = false;
+  dictBlur();
   dictUpdateTools();
   dictRenderHeader();
   const body = $('#dictBody'); if (body) body.scrollTop = 0;
+}
+function dictFlashCell(i) {
+  D.flashIdx = i;
+  if (D.flashTimer) clearTimeout(D.flashTimer);
+  D.flashTimer = setTimeout(() => { D.flashIdx = -1; D.flashTimer = null; dictRenderLines(); }, 380);
+}
+function dictClearInput() {
+  D.partialText = '';
+  D.lastInput = '';
+  const el = dictInputEl();
+  if (el) el.value = '';
 }
 function dictStartSentence(i) {
   const n = S.items.length;
@@ -968,10 +1032,16 @@ function dictStartSentence(i) {
   D.plays = 0;
   D.done = false;
   D.playing = false;
+  D.sel = 0;
+  D.partialText = '';
+  D.lastInput = '';
+  D.flashIdx = -1;
+  if (D.flashTimer) { clearTimeout(D.flashTimer); D.flashTimer = null; }
   dictStopAudio();
+  dictBlur();
   $('#dictDone').hidden = true;
-  const input = $('#dictInput'); if (input) input.value = '';
-  const msg = $('#dictMsg'); if (msg) { msg.textContent = ''; msg.className = 'note'; }
+  const msg = $('#dictMsg');
+  if (msg) { msg.textContent = DICT_MSG_DEFAULT; msg.className = 'note'; }
   const body = $('#dictBody'); if (body) body.scrollTop = 0;
   enqueueBlob(`audio/${S.accent}/${it.id}.mp3`);
   dictRenderLines();
@@ -1015,28 +1085,109 @@ function dictPlay() {
     $('#dictPlay').textContent = '🔊 播放原声';
   });
 }
-function dictCheckInput() {
-  if (!D.open || D.done || !D.session) return;
-  const input = $('#dictInput');
-  const raw = input.value;
-  if (!raw.trim()) return;
-  const r = DictationLogic.processInput(D.session, raw);
-  input.value = r.unmatched.join(' ');
+function dictJudgeWord(raw) {
+  const s = D.session;
+  if (!s || D.done) return false;
+  const norm = DictationLogic.normalizeWord(raw);
+  if (!norm) return false;
   const msg = $('#dictMsg');
-  if (r.matched.length && r.unmatched.length) {
-    msg.textContent = `已填入 ${r.matched.length} 个词；未匹配：${r.unmatched.join(' ')}，请再听一次`;
-    msg.className = 'note warn';
-  } else if (r.matched.length) {
-    msg.textContent = `✓ 填对 ${r.matched.length} 个词`;
+  const prevSel = D.sel;
+  const hit = dictFindTarget(norm);
+  if (hit >= 0) {
+    s.filled[hit] = { source: 'self' };
+    if (hit === prevSel || (prevSel >= 0 && s.filled[prevSel])) {
+      D.sel = dictFirstUnfilledFrom(hit);
+    } else if (prevSel < 0) {
+      D.sel = dictFirstUnfilledFrom(hit);
+    }
+    msg.textContent = `✓ 填对：${s.words[hit]}`;
     msg.className = 'note ok';
-  } else {
-    msg.textContent = '暂未匹配，请再听一次';
-    msg.className = 'note warn';
+    dictClearInput();
+    dictRenderLines();
+    dictRenderHeader();
+    dictUpdateTools();
+    if (DictationLogic.isComplete(s)) dictShowDone('done');
+    return true;
   }
+  msg.textContent = '未匹配，这一格已清空，请再听一次';
+  msg.className = 'note warn';
+  dictClearInput();
+  if (prevSel >= 0) dictFlashCell(prevSel);
   dictRenderLines();
   dictRenderHeader();
   dictUpdateTools();
-  if (DictationLogic.isComplete(D.session)) dictShowDone('done');
+  return false;
+}
+function dictProcessBulk(text) {
+  const s = D.session;
+  if (!s || D.done) return;
+  const tokens = DictationLogic.splitInput(text);
+  let ok = 0;
+  const bad = [];
+  for (let k = 0; k < tokens.length; k++) {
+    const norm = DictationLogic.normalizeWord(tokens[k]);
+    if (!norm) continue;
+    const prevSel = D.sel;
+    const hit = dictFindTarget(norm);
+    if (hit >= 0) {
+      s.filled[hit] = { source: 'self' };
+      ok++;
+      if (hit === prevSel || (prevSel >= 0 && s.filled[prevSel]) || prevSel < 0) {
+        D.sel = dictFirstUnfilledFrom(hit);
+      }
+    } else {
+      bad.push(tokens[k]);
+    }
+  }
+  const msg = $('#dictMsg');
+  if (ok && bad.length) {
+    msg.textContent = `✓ 填对 ${ok} 个；未匹配：${bad.join(' ')}（已清空）`;
+    msg.className = 'note warn';
+  } else if (ok) {
+    msg.textContent = `✓ 填对 ${ok} 个词`;
+    msg.className = 'note ok';
+  } else if (bad.length) {
+    msg.textContent = `未匹配：${bad.join(' ')}，已清空`;
+    msg.className = 'note warn';
+    if (D.sel >= 0) dictFlashCell(D.sel);
+  }
+  dictClearInput();
+  dictRenderLines();
+  dictRenderHeader();
+  dictUpdateTools();
+  if (DictationLogic.isComplete(s)) dictShowDone('done');
+}
+function dictSubmitCurrentTyping() {
+  const el = dictInputEl();
+  const raw = el ? el.value : '';
+  if (!raw || !raw.trim()) return false;
+  const words = raw.split(/\s+/).filter(Boolean);
+  if (words.length > 1) { dictProcessBulk(raw); return true; }
+  return dictJudgeWord(raw);
+}
+function dictHandleInput(e) {
+  const el = e.target;
+  if (!D.open || D.done || !D.session) { el.value = ''; return; }
+  const cur = el.value || '';
+  const prev = D.lastInput || '';
+  const appended = cur.indexOf(prev) === 0 ? cur.slice(prev.length) : cur;
+  if (/\s/.test(appended) || appended.length > 1) {
+    // 听写/联想/粘贴/空格：按整词处理
+    if (!cur.trim()) {
+      // 仅空格：提交当前已输入的半截词
+      if (prev) dictSubmitCurrentTyping();
+      el.value = ''; D.lastInput = ''; D.partialText = '';
+      dictRenderLines();
+      return;
+    }
+    dictProcessBulk(cur);
+    return;
+  }
+  // 逐字母输入或退格：实时显示在横线上
+  D.lastInput = cur;
+  D.partialText = cur;
+  dictRenderLines();
+  dictRenderHeader();
 }
 function dictFitKeyboard() {
   const panel = $('#dictPanel');
@@ -1052,6 +1203,47 @@ function dictFitKeyboard() {
     pin.style.height = '';
   }
 }
+function dictFocusInput() {
+  const s = D.session;
+  if (!s || D.done) return;
+  if (D.sel < 0 || s.filled[D.sel]) {
+    D.sel = dictFirstUnfilledFrom(D.sel >= 0 ? D.sel : -1);
+    D.partialText = '';
+    D.lastInput = '';
+    const el0 = dictInputEl(); if (el0) el0.value = '';
+    dictRenderLines();
+    dictRenderHeader();
+  }
+  const el = dictInputEl();
+  if (!el) return;
+  D.lastInput = el.value || '';
+  try { el.focus(); } catch (e) {}
+  setTimeout(dictFitKeyboard, 250);
+  setTimeout(() => {
+    const selEl = document.querySelector('#dictLines .dict-word.sel');
+    if (selEl && selEl.scrollIntoView) { try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+  }, 260);
+}
+function dictKeepFocus() {
+  if (!(D.wasFocused && D.open && !D.done)) return;
+  const el = dictInputEl();
+  if (el) { try { el.focus(); } catch (e) {} }
+}
+function dictSelectCell(i) {
+  const s = D.session;
+  if (!s || D.done) return;
+  if (i < 0 || i >= s.filled.length || s.filled[i]) return;
+  if (D.sel !== i) {
+    D.sel = i;
+    const el = dictInputEl();
+    if (el) el.value = '';
+    D.partialText = '';
+    D.lastInput = '';
+  }
+  dictRenderLines();
+  dictRenderHeader();
+  dictFocusInput();
+}
 function dictOpen() {
   if (R.playing) { radioStop(); if (R.sessionActive) radioSaveState('paused'); radioRender(); }
   stopAudio();
@@ -1065,6 +1257,7 @@ function dictOpen() {
 function dictClose() {
   dictStopAudio();
   D.open = false;
+  dictBlur();
   $('#dictPanel').hidden = true;
   $('#dictPanel').style.paddingBottom = '';
   const pin = $('#dictPanel').querySelector('.dict-in');
@@ -1074,23 +1267,48 @@ function dictClose() {
 function dictBind() {
   $('#dictBtn').addEventListener('click', dictOpen);
   $('#closeDict').addEventListener('click', dictClose);
-  $('#dictPlay').addEventListener('click', dictPlay);
-  $('#dictReplay').addEventListener('click', dictPlay);
-  $('#dictCheck').addEventListener('click', () => {
-    dictCheckInput();
-    const inp = $('#dictInput');
-    if (!D.done && inp) { try { inp.focus(); } catch (e) {} }
+  $('#dictPlay').addEventListener('click', () => { dictPlay(); dictKeepFocus(); });
+  $('#dictReplay').addEventListener('click', () => { dictPlay(); dictKeepFocus(); });
+  $('#dictKeyBtn').addEventListener('click', () => { dictFocusInput(); });
+  $('#dictConfirm').addEventListener('click', () => {
+    dictSubmitCurrentTyping();
+    dictKeepFocus();
   });
+  document.addEventListener('pointerdown', e => {
+    if (D.open) D.wasFocused = (document.activeElement === dictInputEl());
+  }, true);
+  ['#dictPlay', '#dictReplay', '#dictConfirm', '#dictHint', '#dictReveal'].forEach(sel => {
+    const b = $(sel);
+    if (b) b.addEventListener('mousedown', e => { if (D.open && document.activeElement === dictInputEl()) e.preventDefault(); });
+  });
+  $$('#dictRateRow .state').forEach(b => b.addEventListener('mousedown', e => {
+    if (D.open && document.activeElement === dictInputEl()) e.preventDefault();
+  }));
+  $('#dictLines').addEventListener('click', e => {
+    const el = e.target && e.target.closest ? e.target.closest('.dict-word') : null;
+    if (!el) return;
+    const idx = Number(el.dataset.i);
+    if (!isNaN(idx)) dictSelectCell(idx);
+  });
+  $('#dictInput').addEventListener('input', dictHandleInput);
   $('#dictInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') { e.preventDefault(); dictCheckInput(); return; }
-    if (e.key === ' ' || e.code === 'Space') {
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
       e.preventDefault();
-      if (e.target.value.trim()) dictCheckInput();
+      const el = dictInputEl();
+      if (el && el.value.trim()) dictSubmitCurrentTyping();
+      return;
+    }
+    if (e.key === 'Backspace') {
+      // 让浏览器原生删掉最后一个字母；input 事件会更新横线显示
+      return;
     }
   });
   $('#dictInput').addEventListener('focus', () => {
-    setTimeout(dictFitKeyboard, 300);
-    setTimeout(() => { const el = $('#dictInputRow'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' }); }, 320);
+    setTimeout(dictFitKeyboard, 280);
+    setTimeout(() => {
+      const selEl = document.querySelector('#dictLines .dict-word.sel');
+      if (selEl && selEl.scrollIntoView) { try { selEl.scrollIntoView({ block: 'nearest' }); } catch (e) {} }
+    }, 300);
   });
   $('#dictInput').addEventListener('blur', () => { setTimeout(dictFitKeyboard, 150); });
   if (window.visualViewport) {
@@ -1101,17 +1319,22 @@ function dictBind() {
     if (!D.session || D.done) return;
     const i = DictationLogic.hintOne(D.session);
     if (i < 0) return;
-    const msg = $('#dictMsg');
-    msg.textContent = `已提示第 ${i + 1} 个词（橙色）`;
-    msg.className = 'note warn';
+    if (D.sel === i || (D.sel >= 0 && D.session.filled[D.sel])) {
+      D.sel = dictFirstUnfilledFrom(i);
+      dictClearInput();
+    }
+    $('#dictMsg').textContent = `已提示第 ${i + 1} 个词（橙色）`;
+    $('#dictMsg').className = 'note warn';
     dictRenderLines();
     dictRenderHeader();
     dictUpdateTools();
     if (DictationLogic.isComplete(D.session)) dictShowDone('done');
+    dictKeepFocus();
   });
   $('#dictReveal').addEventListener('click', () => {
     if (!D.session || D.done) return;
     DictationLogic.revealAll(D.session);
+    dictClearInput();
     dictRenderLines();
     dictRenderHeader();
     dictUpdateTools();
@@ -1125,6 +1348,7 @@ function dictBind() {
     D.rate = Number(b.dataset.dr) || 1;
     try { dictAudio.playbackRate = D.rate; } catch (e) {}
     dictRenderHeader();
+    dictKeepFocus();
   }));
 }
 

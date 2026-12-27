@@ -22,6 +22,11 @@
     return s;
   }
 
+  // 逐字母打字用的形式：忽略撇号和连字符（you'll → youll），只保留小写字母数字
+  function typingForm(word) {
+    return normalizeWord(word).replace(/[^a-z0-9]/g, '');
+  }
+
   // 把输入字符串切成候选词（按空白切分；每段再做 normalizeWord）
   function splitInput(text) {
     return String(text == null ? '' : text).split(/\s+/).map(function (x) { return x.trim(); }).filter(Boolean);
@@ -48,9 +53,10 @@
   function createSession(text, chunks) {
     const words = tokenize(text);
     const norms = words.map(normalizeWord);
+    const keys = norms.map(function (x) { return x.replace(/[^a-z0-9]/g, ''); }); // 打字/听写匹配键：you'll 与 youll 等价
     const lines = chunkRanges(chunks, words);
     return {
-      words: words, norms: norms, lines: lines,
+      words: words, norms: norms, keys: keys, lines: lines,
       filled: words.map(function () { return null; })  // null | {source:'self'|'hint'|'answer'}
     };
   }
@@ -74,11 +80,11 @@
     const tokens = splitInput(inputText);
     const matched = [], unmatched = [];
     for (let k = 0; k < tokens.length; k++) {
-      const norm = normalizeWord(tokens[k]);
-      if (!norm) continue;
+      const key = typingForm(tokens[k]);
+      if (!key) continue;
       let hit = -1;
-      for (let i = 0; i < s.norms.length; i++) {
-        if (!s.filled[i] && s.norms[i] === norm) { hit = i; break; }
+      for (let i = 0; i < s.keys.length; i++) {
+        if (!s.filled[i] && s.keys[i] === key) { hit = i; break; }
       }
       if (hit >= 0) {
         s.filled[hit] = { source: 'self' };
@@ -110,6 +116,7 @@
   return {
     tokenize: tokenize,
     normalizeWord: normalizeWord,
+    typingForm: typingForm,
     splitInput: splitInput,
     chunkRanges: chunkRanges,
     createSession: createSession,

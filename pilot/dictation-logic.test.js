@@ -21,6 +21,12 @@ eq('长句 25 词', DL.tokenize("If you walk north for two blocks, you'll find a
 eq('归一化：大小写/标点/弯撇号', [DL.normalizeWord('Apple'), DL.normalizeWord('apple.'), DL.normalizeWord('don’t'), DL.normalizeWord('(hello)'), DL.normalizeWord("I'm")],
   ['apple', 'apple', "don't", 'hello', "i'm"]);
 
+eq('逐字母形式：you\'ll/can\'t/大写/标点', [DL.typingForm("you'll"), DL.typingForm("can't"), DL.typingForm('Hurry,'), DL.typingForm('T-shirt')],
+  ['youll', 'cant', 'hurry', 'tshirt']);
+let s2 = DL.createSession("You'll see don't stop.");
+eq("省略撇号也可匹配：youll / dont", [DL.processInput(s2, 'youll').matched.map(x => x.index), DL.processInput(s2, 'dont').matched.map(x => x.index)], [[0], [2]]);
+eq("带撇号也可匹配：you'll", DL.processInput(DL.createSession("You'll see."), "you'll").matched.map(x => x.index), [0]);
+
 console.log('== 语块分行 ==');
 eq('试点长句 chunks 分成 4 行', DL.chunkRanges(["If you walk north for two blocks,", "you'll find a subway station.", "You'll be able to get on a train", 'to the museum from there.'], DL.tokenize("If you walk north for two blocks, you'll find a subway station. You'll be able to get on a train to the museum from there.")),
   [[0, 7], [7, 12], [12, 20], [20, 25]]);
