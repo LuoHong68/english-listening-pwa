@@ -288,7 +288,7 @@ function applyHintsUI() {
   else { hb.hidden = true; hb.innerHTML = ''; }
 
   const showEn = h.includes('en'), showZh = h.includes('zh');
-  $('#textBox').hidden = !showEn;
+  $('#textBox').hidden = !(showEn || showZh);
   $('#enText').hidden = !showEn;
   $('#zhText').hidden = !showZh;
   $('#tipBox').hidden = !showZh;
