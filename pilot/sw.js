@@ -5,14 +5,14 @@
  * - 页面按当前句优先，用 3 并发把音频预取成 Blob；预取同时写入这里的缓存
  * - 独立缓存名，不与主站 elp-shell-v3 混用
  */
-const VERSION = 'elp-pilot-v16';
+const VERSION = 'elp-pilot-v17';
 const SHELL = [
   './',
   'index.html',
-  'pilot.css?v=16',
-  'radio-logic.js?v=16',
-  'dictation-logic.js?v=16',
-  'pilot.js?v=16',
+  'pilot.css?v=17',
+  'radio-logic.js?v=17',
+  'dictation-logic.js?v=17',
+  'pilot.js?v=17',
   'data.json',
 ];
 

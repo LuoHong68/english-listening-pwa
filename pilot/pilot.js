@@ -887,13 +887,14 @@ function radioBind() {
   });
 }
 
-/* ---------- 听写训练（只听不看）：横线内直接填写 ---------- */
+/* ---------- 听写训练（只听不看）：横线内直接填写，打对/说对自动跳格 ---------- */
 const dictAudio = new Audio();
 const D = {
   open: false, idx: 0, session: null, rate: 1, plays: 0, done: false, playing: false, token: 0,
-  sel: 0, partialText: '', lastInput: '', flashIdx: -1, flashTimer: null, wasFocused: false
+  sel: 0, partialText: '', lastInput: '', flashIdx: -1, flashTimer: null, wasFocused: false,
+  recognizing: false, sr: null, lastFinalIndex: -1
 };
-const DICT_MSG_DEFAULT = '点横线直接打字；空格/回车/✓ 判词；错误会清空这一格';
+const DICT_MSG_DEFAULT = '点横线直接打字，打对自动跳下一格；或点「🎤 说话」说整句，对的词自动上横线';
 
 function dictItem() { return S.items[D.idx]; }
 function dictInputEl() { return $('#dictInput'); }
@@ -903,6 +904,105 @@ function dictStopAudio() {
   try { dictAudio.pause(); dictAudio.onended = null; dictAudio.currentTime = 0; } catch (e) {}
   const b = $('#dictPlay');
   if (b) b.textContent = '🔊 播放原声';
+}
+function dictUpdateSpeakBtn() {
+  const b = $('#dictSpeak');
+  if (!b) return;
+  b.textContent = D.recognizing ? '⏹ 停止' : '🎤 说话';
+  b.classList.toggle('speaking', !!D.recognizing);
+}
+function dictStopSpeech() {
+  const rec = D.sr;
+  D.recognizing = false;
+  D.sr = null;
+  if (rec) {
+    try { rec.onresult = null; rec.onerror = null; rec.onend = null; } catch (e) {}
+    try { rec.stop(); } catch (e) {}
+    try { rec.abort(); } catch (e) {}
+  }
+  dictUpdateSpeakBtn();
+}
+function dictStartSpeech() {
+  const Ctor = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const msg = $('#dictMsg');
+  if (!Ctor) {
+    msg.textContent = '这个浏览器不支持网页语音识别，请用键盘打字';
+    msg.className = 'note warn';
+    return;
+  }
+  if (D.done || !D.session) return;
+  dictStopSpeech();
+  dictBlur();
+  try {
+    const rec = new Ctor();
+    D.sr = rec;
+    D.recognizing = true;
+    D.lastFinalIndex = -1;
+    rec.lang = S.accent === 'gb' ? 'en-GB' : 'en-US';
+    rec.continuous = true;
+    rec.interimResults = true;
+    rec.maxAlternatives = 1;
+    rec.onstart = () => {
+      const m = $('#dictMsg');
+      m.textContent = '🎤 正在听你说英语…说完继续听；点「⏹ 停止」结束';
+      m.className = 'note';
+      dictUpdateSpeakBtn();
+    };
+    rec.onresult = e => {
+      let finals = '', interim = '';
+      for (let i = 0; i < e.results.length; i++) {
+        if (i <= D.lastFinalIndex) continue;
+        const r = e.results[i];
+        if (r.isFinal) { finals += ' ' + r[0].transcript; D.lastFinalIndex = i; }
+        else interim += ' ' + r[0].transcript;
+      }
+      if (finals.trim()) {
+        dictProcessBulk(finals.trim(), { speech: true });
+      } else if (interim.trim()) {
+        const m = $('#dictMsg');
+        m.textContent = `🎤 听到：${interim.trim()}`;
+        m.className = 'note';
+      }
+    };
+    rec.onerror = e => {
+      const code = e && e.error;
+      const m = $('#dictMsg');
+      if (code === 'no-speech') return; // 由 onend 自动继续
+      if (code === 'aborted') return;
+      D.recognizing = false;
+      let tip = '语音识别出错：' + (code || '未知');
+      if (code === 'not-allowed' || code === 'service-not-allowed') tip = '麦克风或语音识别权限被拒绝，请在浏览器设置里允许麦克风';
+      else if (code === 'audio-capture') tip = '没有可用的麦克风';
+      else if (code === 'network') tip = '语音识别需要网络，请检查网络';
+      m.textContent = tip;
+      m.className = 'note bad';
+      dictUpdateSpeakBtn();
+    };
+    rec.onend = () => {
+      if (D.recognizing && D.open && !D.done) {
+        try { rec.start(); return; } catch (e) {}
+      }
+      D.recognizing = false;
+      dictUpdateSpeakBtn();
+    };
+    rec.start();
+    dictUpdateSpeakBtn();
+  } catch (e) {
+    D.recognizing = false;
+    msg.textContent = '无法启动语音识别：' + (e && e.message ? e.message : e);
+    msg.className = 'note bad';
+    dictUpdateSpeakBtn();
+  }
+}
+function dictToggleSpeech() {
+  if (D.recognizing) {
+    dictStopSpeech();
+    const m = $('#dictMsg');
+    m.textContent = '已停止说话';
+    m.className = 'note';
+    return;
+  }
+  dictStartSpeech();
 }
 function dictFirstUnfilledFrom(from) {
   const s = D.session;
@@ -987,8 +1087,8 @@ function dictUpdateTools() {
   $('#dictMsg').hidden = D.done;
   $('#dictHint').disabled = D.done || st.unfilled === 0;
   $('#dictReveal').disabled = D.done || st.unfilled === 0;
-  $('#dictConfirm').disabled = D.done;
   $('#dictKeyBtn').disabled = D.done;
+  $('#dictSpeak').disabled = D.done;
 }
 function dictBlur() {
   const el = dictInputEl();
@@ -999,6 +1099,7 @@ function dictBlur() {
 function dictShowDone(kind) {
   if (D.done) return;
   D.done = true;
+  dictStopSpeech();
   const it = dictItem();
   const st = DictationLogic.stats(D.session);
   $('#dictDoneTitle').textContent = kind === 'reveal' ? '答案已显示' : '🎉 听写完成';
@@ -1026,6 +1127,7 @@ function dictClearInput() {
 function dictStartSentence(i) {
   const n = S.items.length;
   if (!n) return;
+  dictStopSpeech();
   D.idx = Math.max(0, Math.min(n - 1, i));
   const it = dictItem();
   D.session = DictationLogic.createSession(it.text, it.chunks);
@@ -1052,6 +1154,7 @@ function dictStartSentence(i) {
 function dictPlay() {
   const it = dictItem();
   if (!it || !D.open) return;
+  if (D.recognizing) dictStopSpeech();   // 避免把原声识别成答案
   dictStopAudio();
   const token = ++D.token;
   const path = `audio/${S.accent}/${it.id}.mp3`;
@@ -1085,42 +1188,10 @@ function dictPlay() {
     $('#dictPlay').textContent = '🔊 播放原声';
   });
 }
-function dictJudgeWord(raw) {
-  const s = D.session;
-  if (!s || D.done) return false;
-  const norm = DictationLogic.normalizeWord(raw);
-  if (!norm) return false;
-  const msg = $('#dictMsg');
-  const prevSel = D.sel;
-  const hit = dictFindTarget(norm);
-  if (hit >= 0) {
-    s.filled[hit] = { source: 'self' };
-    if (hit === prevSel || (prevSel >= 0 && s.filled[prevSel])) {
-      D.sel = dictFirstUnfilledFrom(hit);
-    } else if (prevSel < 0) {
-      D.sel = dictFirstUnfilledFrom(hit);
-    }
-    msg.textContent = `✓ 填对：${s.words[hit]}`;
-    msg.className = 'note ok';
-    dictClearInput();
-    dictRenderLines();
-    dictRenderHeader();
-    dictUpdateTools();
-    if (DictationLogic.isComplete(s)) dictShowDone('done');
-    return true;
-  }
-  msg.textContent = '未匹配，这一格已清空，请再听一次';
-  msg.className = 'note warn';
-  dictClearInput();
-  if (prevSel >= 0) dictFlashCell(prevSel);
-  dictRenderLines();
-  dictRenderHeader();
-  dictUpdateTools();
-  return false;
-}
-function dictProcessBulk(text) {
+function dictProcessBulk(text, opts) {
   const s = D.session;
   if (!s || D.done) return;
+  const speech = !!(opts && opts.speech);
   const tokens = DictationLogic.splitInput(text);
   let ok = 0;
   const bad = [];
@@ -1141,15 +1212,15 @@ function dictProcessBulk(text) {
   }
   const msg = $('#dictMsg');
   if (ok && bad.length) {
-    msg.textContent = `✓ 填对 ${ok} 个；未匹配：${bad.join(' ')}（已清空）`;
+    msg.textContent = speech ? `✓ 听到 ${ok} 个；未匹配：${bad.join(' ')}，继续说` : `✓ 填对 ${ok} 个；未匹配：${bad.join(' ')}`;
     msg.className = 'note warn';
   } else if (ok) {
     msg.textContent = `✓ 填对 ${ok} 个词`;
     msg.className = 'note ok';
   } else if (bad.length) {
-    msg.textContent = `未匹配：${bad.join(' ')}，已清空`;
+    msg.textContent = speech ? `未匹配：${bad.join(' ')}，请再说一次` : `未匹配：${bad.join(' ')}`;
     msg.className = 'note warn';
-    if (D.sel >= 0) dictFlashCell(D.sel);
+    if (!speech && D.sel >= 0) dictFlashCell(D.sel);
   }
   dictClearInput();
   dictRenderLines();
@@ -1157,13 +1228,76 @@ function dictProcessBulk(text) {
   dictUpdateTools();
   if (DictationLogic.isComplete(s)) dictShowDone('done');
 }
-function dictSubmitCurrentTyping() {
+// 逐字母输入：只保留能成为某个未填单词前缀的字母；凑成完整正确单词自动填上并跳到下一格
+function dictTypeLetter(rawCh) {
+  const s = D.session;
+  if (!s || D.done) return;
+  const c = String(rawCh || '').toLowerCase();
   const el = dictInputEl();
-  const raw = el ? el.value : '';
-  if (!raw || !raw.trim()) return false;
-  const words = raw.split(/\s+/).filter(Boolean);
-  if (words.length > 1) { dictProcessBulk(raw); return true; }
-  return dictJudgeWord(raw);
+  if (!/^[a-z0-9]$/.test(c)) {
+    if (el) el.value = D.partialText;
+    return;
+  }
+  if (D.sel < 0 || D.sel >= s.filled.length || s.filled[D.sel]) {
+    D.sel = dictFirstUnfilledFrom(D.sel >= 0 ? D.sel : -1);
+    D.partialText = '';
+  }
+  if (D.sel < 0) return;
+  const nextBuf = D.partialText + c;
+  const selUnfilled = D.sel >= 0 && !s.filled[D.sel];
+  const selIsPrefix = selUnfilled && s.keys[D.sel].indexOf(nextBuf) === 0;
+  let anyPrefix = false;
+  for (let i = 0; i < s.keys.length; i++) {
+    if (!s.filled[i] && s.keys[i].indexOf(nextBuf) === 0) { anyPrefix = true; break; }
+  }
+  const msg = $('#dictMsg');
+  if (!anyPrefix) {
+    const prevSel = D.sel;
+    D.partialText = '';
+    D.lastInput = '';
+    if (el) el.value = '';
+    msg.textContent = '这个字母不对，这一格已清零，请再听一次';
+    msg.className = 'note warn';
+    if (prevSel >= 0) dictFlashCell(prevSel);
+    dictRenderLines();
+    dictRenderHeader();
+    return;
+  }
+  let completeIdx = -1;
+  if (selIsPrefix) {
+    if (s.keys[D.sel] === nextBuf) completeIdx = D.sel;
+    // 选中的格还是更长单词的前缀时，不提前填到别的短词上
+  } else {
+    for (let i = 0; i < s.keys.length; i++) {
+      if (!s.filled[i] && s.keys[i] === nextBuf) { completeIdx = i; break; }
+    }
+  }
+  if (completeIdx >= 0) {
+    const s2 = D.session;
+    const prevSel = D.sel;
+    s2.filled[completeIdx] = { source: 'self' };
+    const word = s2.words[completeIdx];
+    if (completeIdx === prevSel || (prevSel >= 0 && s2.filled[prevSel]) || prevSel < 0) {
+      D.sel = dictFirstUnfilledFrom(completeIdx);
+    }
+    D.partialText = '';
+    D.lastInput = '';
+    if (el) el.value = '';
+    msg.textContent = `✓ 填对：${word}`;
+    msg.className = 'note ok';
+    dictRenderLines();
+    dictRenderHeader();
+    dictUpdateTools();
+    if (DictationLogic.isComplete(s2)) dictShowDone('done');
+    return;
+  }
+  D.partialText = nextBuf;
+  D.lastInput = nextBuf;
+  if (el) el.value = nextBuf;
+  msg.textContent = '';
+  msg.className = 'note';
+  dictRenderLines();
+  dictRenderHeader();
 }
 function dictHandleInput(e) {
   const el = e.target;
@@ -1172,22 +1306,27 @@ function dictHandleInput(e) {
   const prev = D.lastInput || '';
   const appended = cur.indexOf(prev) === 0 ? cur.slice(prev.length) : cur;
   if (/\s/.test(appended) || appended.length > 1) {
-    // 听写/联想/粘贴/空格：按整词处理
+    // 语音听写/联想/粘贴一次插入整词或词组：按整词自动匹配
     if (!cur.trim()) {
-      // 仅空格：提交当前已输入的半截词
-      if (prev) dictSubmitCurrentTyping();
-      el.value = ''; D.lastInput = ''; D.partialText = '';
+      dictClearInput();
       dictRenderLines();
       return;
     }
-    dictProcessBulk(cur);
+    dictProcessBulk(cur, null);
     return;
   }
-  // 逐字母输入或退格：实时显示在横线上
-  D.lastInput = cur;
-  D.partialText = cur;
-  dictRenderLines();
-  dictRenderHeader();
+  if (cur.length < prev.length) {
+    // 退格
+    D.lastInput = cur;
+    D.partialText = cur;
+    dictRenderLines();
+    dictRenderHeader();
+    return;
+  }
+  if (appended.length === 1) {
+    D.lastInput = cur;
+    dictTypeLetter(appended);
+  }
 }
 function dictFitKeyboard() {
   const panel = $('#dictPanel');
@@ -1206,6 +1345,7 @@ function dictFitKeyboard() {
 function dictFocusInput() {
   const s = D.session;
   if (!s || D.done) return;
+  dictStopSpeech();
   if (D.sel < 0 || s.filled[D.sel]) {
     D.sel = dictFirstUnfilledFrom(D.sel >= 0 ? D.sel : -1);
     D.partialText = '';
@@ -1233,6 +1373,7 @@ function dictSelectCell(i) {
   const s = D.session;
   if (!s || D.done) return;
   if (i < 0 || i >= s.filled.length || s.filled[i]) return;
+  dictStopSpeech();
   if (D.sel !== i) {
     D.sel = i;
     const el = dictInputEl();
@@ -1255,6 +1396,7 @@ function dictOpen() {
   dictFitKeyboard();
 }
 function dictClose() {
+  dictStopSpeech();
   dictStopAudio();
   D.open = false;
   dictBlur();
@@ -1270,14 +1412,11 @@ function dictBind() {
   $('#dictPlay').addEventListener('click', () => { dictPlay(); dictKeepFocus(); });
   $('#dictReplay').addEventListener('click', () => { dictPlay(); dictKeepFocus(); });
   $('#dictKeyBtn').addEventListener('click', () => { dictFocusInput(); });
-  $('#dictConfirm').addEventListener('click', () => {
-    dictSubmitCurrentTyping();
-    dictKeepFocus();
-  });
+  $('#dictSpeak').addEventListener('click', () => { dictToggleSpeech(); });
   document.addEventListener('pointerdown', e => {
     if (D.open) D.wasFocused = (document.activeElement === dictInputEl());
   }, true);
-  ['#dictPlay', '#dictReplay', '#dictConfirm', '#dictHint', '#dictReveal'].forEach(sel => {
+  ['#dictPlay', '#dictReplay', '#dictHint', '#dictReveal'].forEach(sel => {
     const b = $(sel);
     if (b) b.addEventListener('mousedown', e => { if (D.open && document.activeElement === dictInputEl()) e.preventDefault(); });
   });
@@ -1292,16 +1431,7 @@ function dictBind() {
   });
   $('#dictInput').addEventListener('input', dictHandleInput);
   $('#dictInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') {
-      e.preventDefault();
-      const el = dictInputEl();
-      if (el && el.value.trim()) dictSubmitCurrentTyping();
-      return;
-    }
-    if (e.key === 'Backspace') {
-      // 让浏览器原生删掉最后一个字母；input 事件会更新横线显示
-      return;
-    }
+    if (e.key === 'Enter' || e.key === ' ' || e.code === 'Space') { e.preventDefault(); }
   });
   $('#dictInput').addEventListener('focus', () => {
     setTimeout(dictFitKeyboard, 280);
@@ -1333,6 +1463,7 @@ function dictBind() {
   });
   $('#dictReveal').addEventListener('click', () => {
     if (!D.session || D.done) return;
+    dictStopSpeech();
     DictationLogic.revealAll(D.session);
     dictClearInput();
     dictRenderLines();
