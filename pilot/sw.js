@@ -5,15 +5,14 @@
  * - 页面按当前句优先，用 3 并发把音频预取成 Blob；预取同时写入这里的缓存
  * - 独立缓存名，不与主站 elp-shell-v3 混用
  */
-const VERSION = 'elp-pilot-v19';
+const VERSION = 'elp-pilot-v21';
 const SHELL = [
   './',
   'index.html',
-  'pilot.css?v=19',
-  'radio-logic.js?v=19',
-  'dictation-logic.js?v=19',
-  'pilot.js?v=19',
-  'speech-test.html',
+  'pilot.css?v=21',
+  'radio-logic.js?v=21',
+  'dictation-logic.js?v=21',
+  'pilot.js?v=21',
   'data.json',
 ];
 
@@ -26,7 +25,7 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    await Promise.all(keys.filter(k => k.startsWith('elp-pilot-') && k !== VERSION).map(k => caches.delete(k)));
+    await Promise.all(keys.filter(k => (k.startsWith('elp-pilot-') && k !== VERSION) || k === 'transformers-cache').map(k => caches.delete(k)));
     await self.clients.claim();
   })());
 });
@@ -80,8 +79,6 @@ self.addEventListener('fetch', event => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (!url.pathname.includes('/pilot/')) return;
-  // 语音测试页的模型/运行库由浏览器缓存自行管理，不走 SW 缓存
-  if (url.pathname.includes('/pilot/model/')) return;
 
   // 音频：按 URL 缓存，支持 Range 请求
   if (url.pathname.includes('/pilot/audio/')) {

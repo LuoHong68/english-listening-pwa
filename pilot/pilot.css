@@ -169,7 +169,6 @@ main{max-width:720px; margin:0 auto; padding:12px 14px}
 .dict-controls{flex:0 0 auto; border-top:1px solid var(--line); padding-top:8px; background:var(--bg)}
 .dict-controls .btn{padding:9px 4px; font-size:13.5px}
 .dict-tool-row{margin-top:8px}
-.dict-controls .btn.speaking{background:var(--bad); color:#fff; border-color:transparent}
 .dict-hidden-input{
   position:absolute; left:4px; bottom:2px; width:1px; height:1px; opacity:0;
   border:0; padding:0; margin:0; font-size:16px; background:transparent; color:transparent; pointer-events:none;

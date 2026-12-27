@@ -96,39 +96,6 @@
     return { matched: matched, unmatched: unmatched, complete: isComplete(s) };
   }
 
-  // 整句语音识别结果按原文顺序对齐（保留已填位置，不因重复说同一片段把同词挪到另一个位置）
-  // 返回 { newFilled:[{index,word}], matchedCount, already, unmatched:[token] }
-  function processSpeech(s, inputText, selectedIdx) {
-    const tokens = splitInput(inputText).map(function (t) { return { raw: t, key: typingForm(t) }; })
-      .filter(function (x) { return x.key; });
-    const newFilled = [], unmatched = [];
-    if (!tokens.length) return { newFilled: newFilled, matchedCount: 0, already: 0, unmatched: unmatched };
-    const selOk = typeof selectedIdx === 'number' && selectedIdx >= 0 && selectedIdx < s.keys.length && !s.filled[selectedIdx];
-    // 单独说一个词、且正好是当前选中格的词：优先填选中格（重复词场景）
-    if (tokens.length === 1 && selOk && s.keys[selectedIdx] === tokens[0].key) {
-      s.filled[selectedIdx] = { source: 'self' };
-      newFilled.push({ index: selectedIdx, word: s.words[selectedIdx] });
-      return { newFilled: newFilled, matchedCount: 1, already: 0, unmatched: unmatched };
-    }
-    let pointer = 0, matched = 0, already = 0;
-    for (let k = 0; k < tokens.length; k++) {
-      let hit = -1;
-      for (let i = pointer; i < s.keys.length; i++) {
-        if (s.keys[i] === tokens[k].key) { hit = i; break; }
-      }
-      if (hit < 0) { unmatched.push(tokens[k].raw); continue; }
-      pointer = hit + 1;
-      matched++;
-      if (!s.filled[hit]) {
-        s.filled[hit] = { source: 'self' };
-        newFilled.push({ index: hit, word: s.words[hit] });
-      } else {
-        already++;
-      }
-    }
-    return { newFilled: newFilled, matchedCount: matched, already: already, unmatched: unmatched };
-  }
-
   // 提示一个词：最左边尚未填写的位置，返回索引；没有空则返回 -1
   function hintOne(s) {
     for (let i = 0; i < s.filled.length; i++) {
@@ -156,7 +123,6 @@
     stats: stats,
     isComplete: isComplete,
     processInput: processInput,
-    processSpeech: processSpeech,
     hintOne: hintOne,
     revealAll: revealAll
   };
