@@ -13,6 +13,7 @@ const SHELL = [
   'radio-logic.js?v=19',
   'dictation-logic.js?v=19',
   'pilot.js?v=19',
+  'speech-test.html',
   'data.json',
 ];
 

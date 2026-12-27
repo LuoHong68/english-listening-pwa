@@ -42,6 +42,7 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
     <button id="sampleBtn" disabled>用示例音频识别</button>
   </div>
   <div id="status" class="note">准备中…</div>
+  <div id="cacheInfo" class="note"></div>
 </div>
 
 <div class="card">
@@ -49,7 +50,7 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
     <button id="recBtn" disabled>② 开始录音</button>
     <button id="stopBtn" disabled>停止并识别</button>
   </div>
-  <div class="note">录音结束后会自动转成文字；先等模型加载完成。需要 HTTPS、麦克风权限。</div>
+  <div class="note">录音结束后会自动转成文字；先等模型加载完成。需要 HTTPS、麦克风权限。录音只在本机处理，不上传任何服务器。</div>
 </div>
 
 <div class="card">
@@ -100,6 +101,7 @@ async function loadModel() {
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     setStatus(`✓ 模型已就绪（${sec} 秒）`, '#16a34a');
     log(`模型加载完成：${sec}s`);
+    updateCacheInfo();
     $('#sampleBtn').disabled = false;
     $('#recBtn').disabled = false;
   } catch (e) {
@@ -141,6 +143,7 @@ async function transcribeBlob(blob, label) {
     setStatus('正在解码音频…');
     const audio = await decodeTo16k(blob);
     setStatus(`音频 ${audio.length / 16000 | 0} 秒，正在本地识别…`);
+    await new Promise(r => setTimeout(r, 60));
     const out = await transcriber(audio, { chunk_length_s: 30, stride_length_s: 5 });
     const ms = Math.round(performance.now() - t1);
     const text = (out && out.text ? out.text : '').trim();
@@ -209,8 +212,19 @@ $('#stopBtn').onclick = () => {
   }
 };
 
-window.__speechTest = { loadModel, transcribeBlob, decodeTo16k };
+async function updateCacheInfo() {
+  const el = $('#cacheInfo');
+  if (!el) return;
+  try {
+    const has = await caches.has('transformers-cache');
+    let n = 0;
+    if (has) { const c = await caches.open('transformers-cache'); n = (await c.keys()).length; }
+    el.textContent = n >= 7 ? `模型已在浏览器缓存（${n} 个文件，下次不再下载）` : (has ? `模型缓存中（已缓存 ${n} 个文件）` : '模型尚未缓存，首次加载会下载约 40MB');
+  } catch (e) { el.textContent = ''; }
+}
+window.__speechTest = { loadModel, transcribeBlob, decodeTo16k, updateCacheInfo };
 setStatus('点「① 加载模型」开始（首次需联网下载约 40MB）');
+updateCacheInfo();
 </script>
 </body>
 </html>
