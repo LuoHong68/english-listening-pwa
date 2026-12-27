@@ -25,15 +25,29 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
 </style>
 </head>
 <body>
-<h3>本地语音识别测试</h3>
+<h3>本地语音识别测试 <span style="font-size:12px;color:#6b7280;font-weight:400">测试页 v20</span></h3>
 <div class="card">
-  <div>模型：Whisper tiny.en（量化，约 40MB，首次下载后缓存）</div>
+  <div>模型：Whisper 英语量化版（首次下载后缓存；base.en 约 73MB / tiny.en 约 40MB）</div>
   <div class="row">
     <label style="flex:1">模型源
       <select id="src" style="width:100%;margin-top:4px">
-        <option value="local">本仓库自带（模型 40MB，推荐）</option>
+        <option value="local">本仓库自带（推荐）</option>
         <option value="https://hf-mirror.com/">hf-mirror.com（备用）</option>
         <option value="https://huggingface.co/">huggingface.co（备用）</option>
+      </select>
+    </label>
+    <label style="flex:1">模型
+      <select id="model" style="width:100%;margin-top:4px">
+        <option value="whisper-base.en">base.en（约 73MB，准确率更高）</option>
+        <option value="whisper-tiny.en">tiny.en（约 40MB，更快）</option>
+      </select>
+    </label>
+  </div>
+  <div class="row">
+    <label style="flex:1">录音处理
+      <select id="recProc" style="width:100%;margin-top:4px">
+        <option value="default">默认（系统降噪/回声抑制）</option>
+        <option value="raw">原始（关闭降噪/回声抑制）</option>
       </select>
     </label>
   </div>
@@ -84,9 +98,10 @@ async function loadModel() {
   env.remoteHost = srcSel === 'local' ? new URL('./model/', location.href).href : srcSel;
   const t0 = performance.now();
   try {
-    setStatus('正在下载/加载模型…（首次约 40MB，请保持联网）');
+    setStatus(`正在下载/加载 ${$('#model').value} …（首次需联网，请保持联网）`);
     let last = 0;
-    transcriber = await pipeline('automatic-speech-recognition', 'Xenova/whisper-tiny.en', {
+    const modelId = $('#model').value;
+    transcriber = await pipeline('automatic-speech-recognition', 'Xenova/' + modelId, {
       quantized: true,
       progress_callback: p => {
         if (p && p.status === 'progress' && p.total) {
@@ -100,7 +115,7 @@ async function loadModel() {
     });
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
     setStatus(`✓ 模型已就绪（${sec} 秒）`, '#16a34a');
-    log(`模型加载完成：${sec}s`);
+    log(`模型加载完成：${modelId} ${sec}s`);
     updateCacheInfo();
     $('#sampleBtn').disabled = false;
     $('#recBtn').disabled = false;
@@ -125,7 +140,7 @@ async function decodeTo16k(blob) {
   const ch1 = ab.numberOfChannels > 1 ? ab.getChannelData(1) : null;
   const ratio = ab.sampleRate / 16000;
   const outLen = Math.round(ab.duration * 16000);
-  const out = new Float32Array(outLen);
+  let out = new Float32Array(outLen);
   for (let i = 0; i < outLen; i++) {
     const pos = i * ratio, i0 = Math.floor(pos), f = pos - i0;
     const a = ch0[i0] || 0, b = ch0[i0 + 1] || 0;
@@ -133,6 +148,18 @@ async function decodeTo16k(blob) {
     if (ch1) { const a2 = ch1[i0] || 0, b2 = ch1[i0 + 1] || 0; v = (v + a2 + (b2 - a2) * f) / 2; }
     out[i] = v;
   }
+  let peak = 0, sumsq = 0;
+  for (let i = 0; i < out.length; i++) { const v = Math.abs(out[i]); if (v > peak) peak = v; sumsq += out[i] * out[i]; }
+  const rms = Math.sqrt(sumsq / Math.max(1, out.length));
+  log(`录音电平：峰值 ${peak.toFixed(3)}，平均 ${rms.toFixed(4)}（采样率 ${ab.sampleRate}Hz，${ab.duration.toFixed(2)}s）`);
+  if (peak > 0.001) { const g = 0.9 / peak; for (let i = 0; i < out.length; i++) out[i] *= g; }
+  const th = Math.max(0.004, rms * 0.6);
+  let a0 = 0, b0 = out.length - 1;
+  while (a0 < out.length && Math.abs(out[a0]) < th) a0++;
+  while (b0 > a0 && Math.abs(out[b0]) < th) b0--;
+  a0 = Math.max(0, a0 - 1600); b0 = Math.min(out.length - 1, b0 + 1600);
+  if (b0 > a0) out = out.slice(a0, b0 + 1);
+  log(`有效音频：${(out.length / 16000).toFixed(1)}s（已归一化并裁掉首尾静音）`);
   return out;
 }
 
@@ -156,6 +183,11 @@ async function transcribeBlob(blob, label) {
   }
 }
 
+$('#model').onchange = () => {
+  transcriber = null; modelLoading = false;
+  $('#sampleBtn').disabled = true; $('#recBtn').disabled = true; $('#loadBtn').disabled = false;
+  setStatus('已切换模型，请点「① 加载模型」');
+};
 $('#loadBtn').onclick = () => { loadModel().catch(() => {}); };
 
 $('#sampleBtn').onclick = async () => {
@@ -175,7 +207,8 @@ $('#recBtn').onclick = async () => {
   if (!transcriber) { setStatus('请先加载模型'); return; }
   try {
     $('#result').textContent = '';
-    recStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } });
+    const rawProc = $('#recProc').value === 'raw';
+    recStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: !rawProc, noiseSuppression: !rawProc } });
     chunks = [];
     let mime = '';
     if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
@@ -219,7 +252,7 @@ async function updateCacheInfo() {
     const has = await caches.has('transformers-cache');
     let n = 0;
     if (has) { const c = await caches.open('transformers-cache'); n = (await c.keys()).length; }
-    el.textContent = n >= 7 ? `模型已在浏览器缓存（${n} 个文件，下次不再下载）` : (has ? `模型缓存中（已缓存 ${n} 个文件）` : '模型尚未缓存，首次加载会下载约 40MB');
+    el.textContent = n >= 7 ? `浏览器缓存中已有 ${n} 个模型/词表文件（同模型下次不再下载）` : (has ? `模型缓存中（已缓存 ${n} 个文件）` : '模型尚未缓存，首次加载会下载模型文件');
   } catch (e) { el.textContent = ''; }
 }
 window.__speechTest = { loadModel, transcribeBlob, decodeTo16k, updateCacheInfo };
