@@ -1,0 +1,395 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f4f5f7">
+<title>英语听说 · M1 本地统一应用</title>
+<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css?v=1">
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js?v=1', { scope: './' }).catch(function () {});
+}
+</script>
+</head>
+<body>
+
+<header class="top">
+  <button id="backBtn" class="mini" hidden>← 返回</button>
+  <div class="titles">
+    <div class="t1" id="appTitle">英语听说 · M1 本地样板</div>
+    <div class="t2" id="appSub">第一阶段 · 仅美音 Emma · 本地构建</div>
+  </div>
+  <div class="top-right">
+    <button id="offlineBtn" class="mini">离线</button>
+    <button id="recordsBtn" class="mini">记录</button>
+  </div>
+</header>
+
+<main>
+  <!-- ========== 首页 / 目录 ========== -->
+  <section id="viewHome" class="view">
+    <div class="hero card">
+      <div class="hero-title">第一阶段 · 英语听说训练</div>
+      <div class="hero-sub" id="homeStats">正在加载课程…</div>
+      <div class="note" id="homeCourseMeta"></div>
+      <div class="offline-pill" id="homeOfflineSummary">离线状态检查中…</div>
+    </div>
+
+    <div class="entry-grid">
+      <button class="entry-card" id="enterA">
+        <div class="entry-kicker">⚡ 英语速练 A</div>
+        <div class="entry-num" id="countA">—</div>
+        <div class="entry-desc">高频表达 · 简单陈述 · 盲听快速反应</div>
+        <div class="entry-resume" id="resumeA"></div>
+      </button>
+      <button class="entry-card" id="enterB">
+        <div class="entry-kicker">🎧 英语精练 B</div>
+        <div class="entry-num" id="countB">—</div>
+        <div class="entry-desc">信息问句 · 长句 · 提示/复测/录音/听写</div>
+        <div class="entry-resume" id="resumeB"></div>
+      </button>
+    </div>
+
+    <div class="entry-row">
+      <button id="enterRadio" class="btn primary">🎧 随身听 · 第一阶段</button>
+      <button id="enterSamples" class="btn">阶段 2/3 只读验收样本</button>
+    </div>
+
+    <div class="section-head">
+      <b>第一阶段目录 · 10 个部分</b>
+      <span class="note" style="margin:0">点标题看课程 / 按部分练习与离线</span>
+    </div>
+    <div id="partsList" class="parts-list"></div>
+    <div class="note footer-meta">课程版本 <span id="courseVersion">—</span> · 中文音频：晓晓 · 正式应用与线上版本未改动</div>
+  </section>
+
+  <!-- ========== 部分课程目录 ========== -->
+  <section id="viewCatalog" class="view" hidden>
+    <div class="progress">
+      <span id="catalogTitle">课程目录</span>
+      <span id="catalogCount" class="cat"></span>
+    </div>
+    <div class="catalog-tools card">
+      <input id="catalogSearch" type="search" placeholder="搜索英文 / 中文 / ID" autocomplete="off">
+      <div class="row3" id="catalogFilter" style="margin-top:8px">
+        <button class="state on" data-mod="all">全部</button>
+        <button class="state" data-mod="A">速练 A</button>
+        <button class="state" data-mod="B">精练 B</button>
+      </div>
+      <div class="row2 second">
+        <button id="catalogPracticeA" class="btn">⚡ 速练本部分</button>
+        <button id="catalogPracticeB" class="btn">🎧 精练本部分</button>
+      </div>
+      <div class="row2 second">
+        <button id="catalogRadio" class="btn">🎧 随身听本部分</button>
+        <button id="catalogOffline" class="btn">⬇ 离线管理</button>
+      </div>
+    </div>
+    <div id="catalogList" class="catalog-list"></div>
+  </section>
+
+  <!-- ========== 句子训练（速练/精练共用） ========== -->
+  <section id="viewPractice" class="view" hidden>
+    <div class="progress">
+      <span id="idxText">1 / 1</span>
+      <span id="audioState" class="note" style="margin:0"></span>
+      <span id="catText" class="cat"></span>
+    </div>
+
+    <div class="row2 practice-tools">
+      <button id="dictBtn" class="btn">⌨️ 听写</button>
+      <button id="practiceRadioBtn" class="btn">🎧 随身听本范围</button>
+    </div>
+
+    <section class="card">
+      <button id="playBtn" class="play-main">▶ 播放</button>
+      <div class="rate-row">
+        <label for="practiceRate">语速</label>
+        <select id="practiceRate">
+          <option value="0.7">0.70× 慢</option>
+          <option value="0.8">0.80× 慢</option>
+          <option value="0.9">0.90× 过渡</option>
+          <option value="1" selected>1.00× 常速</option>
+          <option value="1.1">1.10× 稍快</option>
+          <option value="1.2">1.20× 快</option>
+        </select>
+        <span class="note" style="margin:0">默认 1.00× 盲听；慢速只作辅助</span>
+      </div>
+
+      <div class="hint-row">
+        <button id="slowBtn" class="hint">慢速</button>
+        <button id="ipaBtn" class="hint">音标</button>
+        <button id="chunkBtn" class="hint">分段</button>
+        <button id="sceneBtn" class="hint">场景</button>
+        <button id="kwBtn" class="hint">关键词</button>
+        <button id="enBtn" class="hint">英文</button>
+        <button id="zhBtn" class="hint">中文</button>
+      </div>
+
+      <div id="hintBox" class="hint-box" hidden></div>
+
+      <div id="textBox" class="text-box" hidden>
+        <div id="enText" class="en"></div>
+        <div id="zhText" class="zh"></div>
+      </div>
+
+      <div id="tipBox" class="tip" hidden></div>
+    </section>
+
+    <section class="block">
+      <div class="label">这句听懂了？</div>
+      <div class="row3">
+        <button class="state" data-listen="none">没听懂</button>
+        <button class="state" data-listen="partial">听懂一部分</button>
+        <button class="state" data-listen="full">完全听懂</button>
+      </div>
+      <div class="note" id="listenNote"></div>
+    </section>
+
+    <section class="block">
+      <div class="label">无字幕复测（隐藏文字，1.0× 正常语速再听一遍）</div>
+      <button id="retestBtn" class="btn wide">🔁 无字幕复测</button>
+      <div class="row2" id="retestRow" hidden>
+        <button class="state" data-retest="pass">能听懂</button>
+        <button class="state" data-retest="fail">还不能</button>
+      </div>
+      <div class="note" id="retestNote"></div>
+    </section>
+
+    <section class="block">
+      <div class="label">跟读录音对比</div>
+      <div class="row2">
+        <button id="recBtn" class="btn">🎙 开始录音</button>
+        <button id="playMineBtn" class="btn" disabled>▶ 我的录音</button>
+      </div>
+      <div class="row2 second">
+        <button id="playOrigBtn" class="btn">▶ 原声</button>
+        <button id="compareBtn" class="btn" disabled>🔁 原声→我的</button>
+      </div>
+      <div class="label small">口语自评</div>
+      <div class="row3">
+        <button class="state" data-speak="cant">说不出</button>
+        <button class="state" data-speak="unsure">不太顺</button>
+        <button class="state" data-speak="indep">独立说出</button>
+      </div>
+      <div class="note" id="recNote"></div>
+    </section>
+  </section>
+</main>
+
+<footer class="bottom" id="practiceFooter" hidden>
+  <button id="prevBtn" class="nav">← 上一句</button>
+  <button id="nextBtn" class="nav primary">下一句 →</button>
+</footer>
+
+<!-- ========== 记录面板 ========== -->
+<div id="recordsPanel" class="panel" hidden>
+  <div class="panel-in">
+    <div class="panel-head">
+      <b>学习记录</b>
+      <button id="closePanel" class="mini">关闭</button>
+    </div>
+    <div id="recordsSummary" class="note"></div>
+    <div id="recordsList" class="records-list"></div>
+    <div class="row2">
+      <button id="exportBtn" class="btn">导出记录 JSON</button>
+      <label class="btn file-btn">导入记录<input id="importInput" type="file" accept="application/json" hidden></label>
+    </div>
+    <div class="note">记录保存在本机 IndexedDB（独立于旧应用）；清除浏览器数据会丢失，建议定期导出。</div>
+
+    <div class="divider"></div>
+    <div class="label">旧记录迁移预览（只读，不写入、不修改旧应用）</div>
+    <div class="row2">
+      <label class="btn file-btn">选择旧记录 JSON<input id="legacyInput" type="file" accept="application/json" hidden></label>
+      <button id="legacySameOriginBtn" class="btn">读取本机旧应用记录</button>
+    </div>
+    <div class="note">支持旧应用 localStorage 对象（elp_marks_v1 / elpv_marks_v1 等）或旧 ID 数组；只显示可映射的新 ID 与未匹配项。</div>
+    <div id="legacyPreview" class="legacy-preview" hidden></div>
+  </div>
+</div>
+
+<!-- ========== 离线资源面板 ========== -->
+<div id="offlinePanel" class="panel" hidden>
+  <div class="panel-in">
+    <div class="panel-head">
+      <b>离线资源</b>
+      <button id="closeOffline" class="mini">关闭</button>
+    </div>
+    <div class="offline-summary" id="offlineSummary">正在检查离线状态…</div>
+    <div class="note" id="offlineProgress"></div>
+    <div class="row2">
+      <button id="downloadAllBtn" class="btn primary">⬇ 下载整个第一阶段</button>
+      <button id="deleteAllBtn" class="btn">删除全部离线</button>
+    </div>
+    <div class="label small">按部分离线</div>
+    <div id="offlinePartsList" class="offline-parts"></div>
+    <div class="note">英文为 Emma 美音，中文为晓晓；离线包只写入本机缓存，不修改正式应用。iPhone 浏览器可能在存储紧张时清理缓存，请定期在「记录」中导出备份。</div>
+  </div>
+</div>
+
+<!-- ========== 随身听面板 ========== -->
+<div id="radioPanel" class="panel" hidden>
+  <div class="panel-in">
+    <div class="panel-head">
+      <b>随身听 · 仅美音</b>
+      <button id="closeRadio" class="mini">关闭</button>
+    </div>
+    <label class="radio-opt" style="margin-bottom:8px">范围
+      <select id="radioScope" style="flex:1"></select>
+    </label>
+
+    <div id="resumeBox" class="resume-box" hidden>
+      <div id="resumeText" class="radio-meta"></div>
+      <div class="row2" style="margin-top:8px">
+        <button id="resumeBtn" class="btn primary">▶ 继续上次</button>
+        <button id="resumeFreshBtn" class="btn">从头开始</button>
+      </div>
+    </div>
+
+    <div class="label">播放模式</div>
+    <div class="grid2" id="radioModes">
+      <button class="state" data-rm="pure_en">纯英文</button>
+      <button class="state on" data-rm="en_pause_en">英停英</button>
+      <button class="state" data-rm="en_zh_en">英中英</button>
+      <button class="state" data-rm="zh_pause_en">中停英</button>
+    </div>
+
+    <div class="label small">循环单位</div>
+    <div class="row3" id="radioUnits">
+      <button class="state on" data-unit="seq">顺序播放</button>
+      <button class="state" data-unit="one">单句</button>
+      <button class="state" data-unit="five">5句</button>
+    </div>
+    <div id="radioGroupOpts" hidden>
+      <div class="label small">每组播放</div>
+      <div class="row2" id="radioRounds">
+        <button class="state" data-rounds="1">1 遍</button>
+        <button class="state" data-rounds="2">2 遍</button>
+        <button class="state" data-rounds="3">3 遍</button>
+        <button class="state" data-rounds="inf">无限</button>
+      </div>
+      <div class="row2 second" id="radioAfter">
+        <button class="state" data-after="next">自动下一组</button>
+        <button class="state" data-after="stop">本组后停止</button>
+      </div>
+    </div>
+
+    <div class="radio-now">
+      <div id="radioIdx" class="progress"></div>
+      <div id="radioMeta" class="radio-meta"></div>
+      <div id="radioText" class="radio-text"></div>
+      <div id="radioZh" class="radio-zh"></div>
+    </div>
+    <div class="row2">
+      <button id="radioPrev" class="btn">← 上一句</button>
+      <button id="radioToggle" class="btn primary">▶ 开始</button>
+      <button id="radioNext" class="btn">下一句 →</button>
+    </div>
+    <div class="row2 second" id="radioGroupJumpRow" hidden>
+      <button id="radioPrevGroup" class="btn">← 上一组</button>
+      <button id="radioNextGroup" class="btn">下一组 →</button>
+    </div>
+    <div class="row2 second">
+      <label class="radio-opt">停顿
+        <select id="radioPause">
+          <option value="0" selected>0 秒（不停顿）</option>
+          <option value="1">1 秒</option>
+          <option value="2">2 秒</option>
+          <option value="4">4 秒</option>
+        </select>
+      </label>
+      <label class="radio-opt" id="radioLoopWrap"><input type="checkbox" id="radioLoop" checked> 全部播完后从头循环</label>
+    </div>
+    <div class="row2 second">
+      <label class="radio-opt">语速
+        <select id="radioRate">
+          <option value="0.7">0.70x</option>
+          <option value="0.8">0.80x 慢</option>
+          <option value="0.9">0.90x 过渡</option>
+          <option value="1" selected>1.00x 常速</option>
+          <option value="1.1">1.10x 稍快</option>
+          <option value="1.2">1.20x 快</option>
+        </select>
+      </label>
+      <label class="radio-opt" id="radioEnPauseWrap">英停英英语
+        <select id="radioEnPauseTimes">
+          <option value="1" selected>1 遍</option>
+          <option value="2">2 遍</option>
+          <option value="3">3 遍</option>
+        </select>
+      </label>
+    </div>
+    <div class="row2 second">
+      <label class="radio-opt" id="radioEnTimesWrap">英中英英语
+        <select id="radioEnTimes">
+          <option value="1">1 遍</option>
+          <option value="2" selected>2 遍</option>
+        </select>
+      </label>
+    </div>
+    <div class="note">纯英文 = 泛听；英停英 = 辨听跟读；英中英 = 听 + 核对；中停英 = 开口表达。全部仅美音 Emma + 中文晓晓；慢速只作辅助，默认 1.00×。关屏后台播放需浏览器允许。</div>
+  </div>
+</div>
+
+<!-- ========== 听写面板 ========== -->
+<div id="dictPanel" class="panel" hidden>
+  <div class="panel-in dict-in">
+    <div class="panel-head">
+      <b>听写训练（只听不看）</b>
+      <button id="closeDict" class="mini">关闭</button>
+    </div>
+    <div class="dict-top">
+      <span id="dictIdx" class="progress" style="margin:0"></span>
+      <span id="dictPlays" class="dict-plays">已听 0 遍</span>
+    </div>
+    <div class="dict-body" id="dictBody">
+      <div id="dictLines" class="dict-lines"></div>
+      <div id="dictDone" class="dict-done" hidden>
+        <div class="dict-done-title" id="dictDoneTitle">🎉 听写完成</div>
+        <div id="dictDoneEn" class="dict-done-en"></div>
+        <div id="dictDoneZh" class="dict-done-zh"></div>
+        <div id="dictDoneStats" class="dict-done-stats"></div>
+        <div class="row2" style="margin-top:8px">
+          <button id="dictReplay" class="btn primary">🔊 再听一遍</button>
+          <button id="dictRedo" class="btn">重新听写</button>
+          <button id="dictDoneNext" class="btn">下一句 →</button>
+        </div>
+      </div>
+    </div>
+    <div class="dict-controls">
+      <div class="row2">
+        <button id="dictPlay" class="btn primary" style="flex:1.5">🔊 播放原声</button>
+        <button id="dictPrev" class="btn">← 上一句</button>
+        <button id="dictNext" class="btn">下一句 →</button>
+      </div>
+      <div class="rate-grid" id="dictRateRow" style="margin-top:8px">
+        <button class="state" data-dr="0.7">0.7x</button>
+        <button class="state" data-dr="0.8">0.8x</button>
+        <button class="state" data-dr="0.9">0.9x</button>
+        <button class="state on" data-dr="1">1.0x</button>
+        <button class="state" data-dr="1.1">1.1x</button>
+        <button class="state" data-dr="1.2">1.2x</button>
+      </div>
+      <div class="row2 dict-tool-row" id="dictToolsRow">
+        <button id="dictKeyBtn" class="btn primary" style="flex:1.2" title="打开键盘，直接在横线上打字">⌨️ 键盘</button>
+        <button id="dictHint" class="btn" title="提示一个尚未填写的单词">💡 提示</button>
+        <button id="dictReveal" class="btn">显示答案</button>
+      </div>
+      <div id="dictMsg" class="note">点横线直接打字，打对自动跳下一格；错误会清空这一格</div>
+      <input id="dictInput" class="dict-hidden-input" type="text"
+        autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="听写输入">
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="core-logic.js?v=1"></script>
+<script src="radio-logic.js?v=1"></script>
+<script src="dictation-logic.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

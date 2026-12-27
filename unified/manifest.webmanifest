@@ -1,0 +1,11 @@
+{
+  "name": "英语听说 · M1 本地统一应用",
+  "short_name": "英语听说 M1",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#f4f5f7",
+  "theme_color": "#f4f5f7",
+  "lang": "zh-CN",
+  "icons": []
+}
