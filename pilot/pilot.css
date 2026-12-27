@@ -141,3 +141,32 @@ main{max-width:720px; margin:0 auto; padding:12px 14px}
 .radio-zh{font-size:14px; color:var(--sub); margin-top:6px}
 .radio-opt{display:flex; align-items:center; gap:6px; font-size:14px; font-weight:600; flex:1}
 .radio-opt select{padding:8px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--text); font-size:14px}
+
+/* 听写训练 */
+.dict-in{height:92vh; max-height:92vh; display:flex; flex-direction:column}
+.dict-top{display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px}
+.dict-plays{font-size:12.5px; color:var(--sub); white-space:nowrap}
+.dict-body{flex:1 1 auto; overflow:auto; padding:4px 2px 8px}
+.dict-lines{padding:6px 2px 4px}
+.dict-line{display:flex; flex-wrap:wrap; gap:10px 8px; margin-bottom:12px}
+.dict-word{
+  flex:0 0 3.6em; min-height:1.5em; text-align:center;
+  font-size:15px; font-weight:800; line-height:1.4;
+  border-bottom:2px solid transparent; overflow-wrap:anywhere;
+}
+.dict-word.blank{color:var(--sub); opacity:.45; font-weight:600; letter-spacing:-1px}
+.dict-word.w-self{color:var(--ok)}
+.dict-word.w-hint{color:var(--warn); border-bottom:2px dotted var(--warn)}
+.dict-word.w-answer{color:var(--accent); border-bottom:2px dashed var(--accent); font-style:italic}
+.dict-controls{flex:0 0 auto; border-top:1px solid var(--line); padding-top:8px; background:var(--bg)}
+.dict-input-row{display:flex; gap:6px; margin-top:8px}
+.dict-input-row input{
+  flex:1; min-width:0; padding:10px; border-radius:10px; border:1px solid var(--line);
+  background:var(--card); color:var(--text); font-size:16px;
+}
+.dict-input-row input:focus{outline:2px solid var(--accent); border-color:var(--accent)}
+.dict-done{border:1px solid var(--ok); background:var(--card); border-radius:12px; padding:10px 12px; margin-top:8px}
+.dict-done-title{font-weight:800; color:var(--ok)}
+.dict-done-en{font-size:17px; font-weight:700; margin-top:6px; line-height:1.45}
+.dict-done-zh{font-size:13px; color:var(--sub); margin-top:4px}
+.dict-done-stats{font-size:13px; margin-top:6px; line-height:1.7}

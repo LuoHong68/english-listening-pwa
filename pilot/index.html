@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f5f7">
 <title>听说试点 · 第四阶段第54部分</title>
-<link rel="stylesheet" href="pilot.css?v=14">
+<link rel="stylesheet" href="pilot.css?v=15">
 <script>
 /* 注册试点页自己的 SW（更具体的作用域会接管 /pilot/ 下的请求，避免被主站 SW 缓存旧文件） */
 if ('serviceWorker' in navigator) {
@@ -18,10 +18,11 @@ if ('serviceWorker' in navigator) {
 <header class="top">
   <div class="titles">
     <div class="t1">听说试点</div>
-    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v14</span></div>
+    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v15</span></div>
   </div>
   <div class="top-right">
     <button id="accentBtn" class="mini">美音</button>
+    <button id="dictBtn" class="mini">听写</button>
     <button id="radioBtn" class="mini">随身听</button>
     <button id="recordsBtn" class="mini">记录</button>
   </div>
@@ -219,9 +220,61 @@ if ('serviceWorker' in navigator) {
   </div>
 </div>
 
+<!-- 听写训练面板 -->
+<div id="dictPanel" class="panel" hidden>
+  <div class="panel-in dict-in">
+    <div class="panel-head">
+      <b>听写训练（只听不看）</b>
+      <button id="closeDict" class="mini">关闭</button>
+    </div>
+    <div class="dict-top">
+      <span id="dictIdx" class="progress" style="margin:0"></span>
+      <span id="dictPlays" class="dict-plays">已听 0 遍</span>
+    </div>
+    <div class="dict-body" id="dictBody">
+      <div id="dictLines" class="dict-lines"></div>
+      <div id="dictDone" class="dict-done" hidden>
+        <div class="dict-done-title" id="dictDoneTitle">🎉 听写完成</div>
+        <div id="dictDoneEn" class="dict-done-en"></div>
+        <div id="dictDoneZh" class="dict-done-zh"></div>
+        <div id="dictDoneStats" class="dict-done-stats"></div>
+        <div class="row2" style="margin-top:8px">
+          <button id="dictReplay" class="btn primary">🔊 再听一遍</button>
+          <button id="dictRedo" class="btn">重新听写</button>
+          <button id="dictDoneNext" class="btn">下一句 →</button>
+        </div>
+      </div>
+    </div>
+    <div class="dict-controls">
+      <div class="row2">
+        <button id="dictPlay" class="btn primary" style="flex:1.5">🔊 播放原声</button>
+        <button id="dictPrev" class="btn">← 上一句</button>
+        <button id="dictNext" class="btn">下一句 →</button>
+      </div>
+      <div class="row3" id="dictRateRow" style="margin-top:8px">
+        <button class="state" data-dr="0.8">0.8x 慢</button>
+        <button class="state on" data-dr="1">1.0x 常速</button>
+        <button class="state" data-dr="1.2">1.2x 快</button>
+      </div>
+      <div class="dict-input-row" id="dictInputRow">
+        <input id="dictInput" type="text" placeholder="输入英文，或用键盘 🎤 说英语"
+          autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="send">
+        <button id="dictCheck" class="btn primary">检查</button>
+      </div>
+      <div class="note" style="margin-top:2px">播放完原声再点键盘 🎤 说英语；系统听写完成后点「检查」。</div>
+      <div id="dictMsg" class="note"></div>
+      <div class="row2" id="dictToolsRow">
+        <button id="dictHint" class="btn">💡 提示一个词</button>
+        <button id="dictReveal" class="btn">显示答案</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div id="toast" class="toast" hidden></div>
 
-<script src="radio-logic.js?v=14"></script>
-<script src="pilot.js?v=14"></script>
+<script src="radio-logic.js?v=15"></script>
+<script src="dictation-logic.js?v=15"></script>
+<script src="pilot.js?v=15"></script>
 </body>
 </html>

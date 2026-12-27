@@ -1,0 +1,89 @@
+/* 运行：node dictation-logic.test.js */
+const DL = require('./dictation-logic.js');
+let pass = 0, fail = 0;
+function eq(name, got, want) {
+  const g = JSON.stringify(got), w = JSON.stringify(want);
+  if (g === w) { pass++; console.log('  ok  ' + name); }
+  else { fail++; console.log(' FAIL ' + name + '\n       got  ' + g + '\n       want ' + w); }
+}
+function filledWords(s) { return s.filled.map((f, i) => f ? s.words[i] + ':' + f.source : '____'); }
+
+console.log('== 分词 / 缩写 / 标点 ==');
+eq('I want to buy some apples. => 6', DL.tokenize('I want to buy some apples.').length, 6);
+eq("I'm happy. => 2", DL.tokenize("I'm happy.").length, 2);
+eq("Don't worry. => 2", DL.tokenize("Don't worry.").length, 2);
+eq("It's a beautiful day. => 4", DL.tokenize("It's a beautiful day.").length, 4);
+eq("He's my brother. => 3", DL.tokenize("He's my brother.").length, 3);
+eq("I don't know. => 3", DL.tokenize("I don't know.").length, 3);
+eq('What time is it? => 4', DL.tokenize('What time is it?').length, 4);
+eq('Hurry, get on! => 3', DL.tokenize('Hurry, get on!'), ['Hurry', 'get', 'on']);
+eq('长句 25 词', DL.tokenize("If you walk north for two blocks, you'll find a subway station. You'll be able to get on a train to the museum from there.").length, 25);
+eq('归一化：大小写/标点/弯撇号', [DL.normalizeWord('Apple'), DL.normalizeWord('apple.'), DL.normalizeWord('don’t'), DL.normalizeWord('(hello)'), DL.normalizeWord("I'm")],
+  ['apple', 'apple', "don't", 'hello', "i'm"]);
+
+console.log('== 语块分行 ==');
+eq('试点长句 chunks 分成 4 行', DL.chunkRanges(["If you walk north for two blocks,", "you'll find a subway station.", "You'll be able to get on a train", 'to the museum from there.'], DL.tokenize("If you walk north for two blocks, you'll find a subway station. You'll be able to get on a train to the museum from there.")),
+  [[0, 7], [7, 12], [12, 20], [20, 25]]);
+eq('无 chunks 整句一行', DL.chunkRanges([], DL.tokenize('I want to buy some apples.')), [[0, 6]]);
+eq('chunks 不吻合退回整句一行', DL.chunkRanges(['I want', 'to buy'], DL.tokenize('I want to buy some apples.')), [[0, 6]]);
+
+console.log('== 任意顺序填写 ==');
+let s = DL.createSession('I want to buy some apples.', ['I want to', 'buy some apples.']);
+eq('初始 6 空', DL.stats(s), { total: 6, self: 0, hint: 0, answer: 0, unfilled: 6, filled: 0 });
+let r = DL.processInput(s, 'apples');
+eq('先输入 apples 落到第 6 位', [r.matched.map(x => x.index), r.unmatched], [[5], []]);
+r = DL.processInput(s, 'want');
+eq('再输入 want 落到第 2 位', [r.matched.map(x => x.index), filledWords(s)], [[1], ['____', 'want:self', '____', '____', '____', 'apples:self']]);
+eq('多词输入 "I buy some"', [DL.processInput(s, 'I buy some').matched.map(x => x.index), DL.stats(s).self], [[0, 3, 4], 5]);
+eq('大小写/标点忽略：To.', (DL.processInput(s, 'To.').matched.map(x => x.index)), [2]);
+eq('完成', [DL.isComplete(s), DL.stats(s)], [true, { total: 6, self: 6, hint: 0, answer: 0, unfilled: 0, filled: 6 }]);
+
+console.log('== 错误输入 / 严格匹配 ==');
+s = DL.createSession('I want to buy some apples.');
+r = DL.processInput(s, 'apple');
+eq('apple 不能匹配 apples', [r.matched.length, r.unmatched, DL.stats(s).unfilled], [0, ['apple'], 6]);
+r = DL.processInput(s, 'buyed');
+eq('拼错不匹配', [r.matched.length, r.unmatched], [0, ['buyed']]);
+s = DL.createSession("I don't know.");
+eq("don't 匹配，do not 不匹配", [DL.processInput(s, 'do not').matched.length, DL.processInput(s, "don’t").matched.map(x => x.index)], [0, [1]]);
+s = DL.createSession('It works.');
+eq('worked 不匹配 works', DL.processInput(s, 'worked').matched.length, 0);
+s = DL.createSession('He worked.');
+eq('work 不匹配 worked', DL.processInput(s, 'work').matched.length, 0);
+s = DL.createSession('I bought it.');
+eq('buy 不匹配 bought', DL.processInput(s, 'buy').matched.length, 0);
+eq('bought 匹配', DL.processInput(s, 'bought').matched.map(x => x.index), [1]);
+
+console.log('== 重复单词逐个填写 ==');
+s = DL.createSession('I think that you know that.');
+r = DL.processInput(s, 'that');
+eq('第一次 that 填最左边的 that（第 3 位）', [r.matched.map(x => x.index), filledWords(s)],
+  [[2], ['____', '____', 'that:self', '____', '____', '____']]);
+r = DL.processInput(s, 'that');
+eq('第二次 that 填下一个（第 6 位）', r.matched.map(x => x.index), [5]);
+r = DL.processInput(s, 'that');
+eq('第三次 that 无空可填', [r.matched.length, r.unmatched], [0, ['that']]);
+s = DL.createSession('that that that');
+r = DL.processInput(s, 'that that');
+eq('一次输入两个 that 填两个位置', r.matched.map(x => x.index), [0, 1]);
+eq('再输入 that 填第三位', DL.processInput(s, 'that').matched.map(x => x.index), [2]);
+s = DL.createSession('the cat and the dog');
+r = DL.processInput(s, 'the');
+eq('the 第一次只填一个（即使出现两次）', r.matched.map(x => x.index), [0]);
+eq('the 第二次填另一个', DL.processInput(s, 'the').matched.map(x => x.index), [3]);
+
+console.log('== 提示 / 答案 / 来源统计 ==');
+s = DL.createSession('I want to buy some apples.');
+DL.processInput(s, 'I want to');
+eq('hintOne 填最左边未填（buy: 第 4 位）', [DL.hintOne(s), filledWords(s)],
+  [3, ['I:self', 'want:self', 'to:self', 'buy:hint', '____', '____']]);
+eq('hintOne 再填 some', DL.hintOne(s), 4);
+eq('revealAll 只填最后 1 个，不覆盖前面', [DL.revealAll(s), filledWords(s), DL.stats(s)],
+  [1, ['I:self', 'want:self', 'to:self', 'buy:hint', 'some:hint', 'apples:answer'],
+   { total: 6, self: 3, hint: 2, answer: 1, unfilled: 0, filled: 6 }]);
+eq('全填后 hintOne = -1, revealAll = 0', [DL.hintOne(s), DL.revealAll(s)], [-1, 0]);
+s = DL.createSession('one two');
+eq('revealAll 全部未填时', [DL.revealAll(s), DL.stats(s)], [2, { total: 2, self: 0, hint: 0, answer: 2, unfilled: 0, filled: 2 }]);
+
+console.log('\nPASS ' + pass + '  FAIL ' + fail);
+process.exit(fail ? 1 : 0);
