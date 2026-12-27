@@ -52,6 +52,9 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
     </label>
   </div>
   <div class="row">
+    <label style="flex:1;font-size:14px"><input type="checkbox" id="preProc" checked> 音频预处理（峰值归一化 + 裁首尾静音，保留 300ms 余量）</label>
+  </div>
+  <div class="row">
     <button id="loadBtn" class="primary">① 加载模型</button>
     <button id="sampleBtn" disabled>用示例音频识别</button>
   </div>
@@ -70,7 +73,14 @@ select{padding:8px;border-radius:10px;border:1px solid var(--line);background:va
 <div class="card">
   <div style="font-weight:700">识别结果</div>
   <div id="result"></div>
-  <audio id="playback" controls hidden style="width:100%;margin-top:8px"></audio>
+  <div class="row" style="margin-top:6px">
+    <button id="playRecBtn" disabled>▶ 播放我的录音</button>
+    <button id="retryTiny" disabled>🔁 用 tiny.en 识别这次录音</button>
+    <button id="retryBase" disabled>🔁 用 base.en 识别这次录音</button>
+  </div>
+  <audio id="playback" controls hidden style="width:100%;margin-top:6px"></audio>
+  <div style="font-weight:700;margin-top:10px">同一段录音 · 两种模型对比</div>
+  <pre id="compare" class="note" style="font-size:12.5px;white-space:pre-wrap;margin-top:4px"></pre>
   <div id="log" class="note"></div>
 </div>
 
@@ -86,21 +96,47 @@ $('#backBtn').onclick = () => { location.href = './'; };
 env.allowLocalModels = false;
 env.useBrowserCache = true;
 env.backends.onnx.wasm.wasmPaths = new URL('./vendor/', location.href).href;
-let transcriber = null;
+let transcriber = null, loadedModel = null;
 let modelLoading = false;
 let recorder = null, recStream = null, chunks = [], recStart = 0;
+let lastBlob = null, lastBlobLabel = '', lastUrl = null;
+let lastResults = {};
+
+function updateRetryButtons() {
+  const has = !!lastBlob;
+  $('#playRecBtn').disabled = !has;
+  $('#retryTiny').disabled = !has;
+  $('#retryBase').disabled = !has;
+}
+function renderCompare() {
+  const keys = Object.keys(lastResults);
+  if (!keys.length) { $('#compare').textContent = ''; return; }
+  const lines = keys.map(k => {
+    const r = lastResults[k];
+    return `${r.model}（${r.ms}ms${r.pre ? '，预处理' : '，原始'}）：${r.text || '（空）'}`;
+  });
+  $('#compare').textContent = lines.join('\n');
+}
+
+async function disposeTranscriber() {
+  const old = transcriber;
+  transcriber = null; loadedModel = null;
+  if (old && typeof old.dispose === 'function') { try { await old.dispose(); } catch (e) {} }
+}
 
 async function loadModel() {
-  if (transcriber || modelLoading) return transcriber;
+  if (modelLoading) return null;
+  const modelId = $('#model').value;
+  if (transcriber && loadedModel === modelId) return transcriber;
+  if (transcriber && loadedModel !== modelId) await disposeTranscriber();
   modelLoading = true;
   $('#loadBtn').disabled = true;
   const srcSel = $('#src').value;
   env.remoteHost = srcSel === 'local' ? new URL('./model/', location.href).href : srcSel;
   const t0 = performance.now();
   try {
-    setStatus(`正在下载/加载 ${$('#model').value} …（首次需联网，请保持联网）`);
+    setStatus(`正在下载/加载 ${modelId} …（首次需联网，请保持联网）`);
     let last = 0;
-    const modelId = $('#model').value;
     transcriber = await pipeline('automatic-speech-recognition', 'Xenova/' + modelId, {
       quantized: true,
       progress_callback: p => {
@@ -113,24 +149,32 @@ async function loadModel() {
         }
       }
     });
+    loadedModel = modelId;
     const sec = ((performance.now() - t0) / 1000).toFixed(1);
-    setStatus(`✓ 模型已就绪（${sec} 秒）`, '#16a34a');
+    setStatus(`✓ 模型已就绪：${modelId}（${sec} 秒）`, '#16a34a');
     log(`模型加载完成：${modelId} ${sec}s`);
     updateCacheInfo();
     $('#sampleBtn').disabled = false;
     $('#recBtn').disabled = false;
+    return transcriber;
   } catch (e) {
-    modelLoading = false;
+    transcriber = null; loadedModel = null;
     setStatus('模型加载失败：' + (e && e.message ? e.message : e), '#e5484d');
     log('load error: ' + (e && e.stack ? e.stack : e));
     $('#loadBtn').disabled = false;
     throw e;
+  } finally {
+    modelLoading = false;
   }
-  modelLoading = false;
-  return transcriber;
 }
 
-async function decodeTo16k(blob) {
+async function ensureModel(modelId) {
+  if (transcriber && loadedModel === modelId) return transcriber;
+  $('#model').value = modelId;
+  return loadModel();
+}
+
+async function decodeTo16k(blob, preprocess) {
   const buf = await blob.arrayBuffer();
   const AC = window.AudioContext || window.webkitAudioContext;
   const ac = new AC();
@@ -151,32 +195,46 @@ async function decodeTo16k(blob) {
   let peak = 0, sumsq = 0;
   for (let i = 0; i < out.length; i++) { const v = Math.abs(out[i]); if (v > peak) peak = v; sumsq += out[i] * out[i]; }
   const rms = Math.sqrt(sumsq / Math.max(1, out.length));
-  log(`录音电平：峰值 ${peak.toFixed(3)}，平均 ${rms.toFixed(4)}（采样率 ${ab.sampleRate}Hz，${ab.duration.toFixed(2)}s）`);
-  if (peak > 0.001) { const g = 0.9 / peak; for (let i = 0; i < out.length; i++) out[i] *= g; }
+  log(`电平：峰值 ${peak.toFixed(3)}，平均 ${rms.toFixed(4)}（源 ${ab.sampleRate}Hz ${ab.duration.toFixed(2)}s）`);
+  if (preprocess === false) {
+    log(`预处理：关（使用原始 16k 音频 ${(out.length / 16000).toFixed(1)}s）`);
+    return out;
+  }
+  if (peak > 0.001) {
+    const g = Math.min(0.9 / peak, 20);   // 限制最大放大 20 倍，避免放大噪声
+    for (let i = 0; i < out.length; i++) out[i] *= g;
+    log(`预处理：峰值归一化增益 x${g.toFixed(2)}`);
+  }
   const th = Math.max(0.004, rms * 0.6);
   let a0 = 0, b0 = out.length - 1;
   while (a0 < out.length && Math.abs(out[a0]) < th) a0++;
   while (b0 > a0 && Math.abs(out[b0]) < th) b0--;
-  a0 = Math.max(0, a0 - 1600); b0 = Math.min(out.length - 1, b0 + 1600);
+  // 前后各保留 300ms 安全余量，避免裁掉 /h/ 或结尾弱辅音
+  a0 = Math.max(0, a0 - 4800); b0 = Math.min(out.length - 1, b0 + 4800);
   if (b0 > a0) out = out.slice(a0, b0 + 1);
-  log(`有效音频：${(out.length / 16000).toFixed(1)}s（已归一化并裁掉首尾静音）`);
+  log(`预处理：有效音频 ${(out.length / 16000).toFixed(1)}s（已裁首尾静音并保留 300ms 余量）`);
   return out;
 }
 
 async function transcribeBlob(blob, label) {
+  const modelId = loadedModel || $('#model').value;
   if (!transcriber) { setStatus('请先加载模型'); return; }
+  const usePre = !!$('#preProc').checked;
   try {
     const t1 = performance.now();
     setStatus('正在解码音频…');
-    const audio = await decodeTo16k(blob);
-    setStatus(`音频 ${audio.length / 16000 | 0} 秒，正在本地识别…`);
+    const audio = await decodeTo16k(blob, usePre);
+    const t2 = performance.now();
+    setStatus(`音频 ${(audio.length / 16000).toFixed(1)} 秒，正在用 ${modelId} 本地识别…`);
     await new Promise(r => setTimeout(r, 60));
     const out = await transcriber(audio, { chunk_length_s: 30, stride_length_s: 5 });
-    const ms = Math.round(performance.now() - t1);
+    const ms = Math.round(performance.now() - t2);
     const text = (out && out.text ? out.text : '').trim();
     $('#result').textContent = text || '（没有识别出文字）';
-    setStatus(`✓ 识别完成（${ms} ms，音频 ${(audio.length / 16000).toFixed(1)} 秒）`, '#16a34a');
-    log(`${label || '录音'}：${ms}ms -> ${text}`);
+    setStatus(`✓ ${modelId} 识别完成（${ms} ms，音频 ${(audio.length / 16000).toFixed(1)} 秒）`, '#16a34a');
+    log(`${label || '录音'} [${modelId}]：${ms}ms -> ${text}`);
+    lastResults[modelId] = { model: modelId, text: text, ms: ms, pre: usePre };
+    renderCompare();
   } catch (e) {
     setStatus('识别失败：' + (e && e.message ? e.message : e), '#e5484d');
     log('transcribe error: ' + (e && e.stack ? e.stack : e));
@@ -184,9 +242,11 @@ async function transcribeBlob(blob, label) {
 }
 
 $('#model').onchange = () => {
-  transcriber = null; modelLoading = false;
-  $('#sampleBtn').disabled = true; $('#recBtn').disabled = true; $('#loadBtn').disabled = false;
-  setStatus('已切换模型，请点「① 加载模型」');
+  if (loadedModel && loadedModel !== $('#model').value) {
+    disposeTranscriber();
+    $('#sampleBtn').disabled = true; $('#recBtn').disabled = true; $('#loadBtn').disabled = false;
+    setStatus('已切换模型，请点「① 加载模型」或直接用两个「重识别」按钮');
+  }
 };
 $('#loadBtn').onclick = () => { loadModel().catch(() => {}); };
 
@@ -195,13 +255,35 @@ $('#sampleBtn').onclick = async () => {
   try {
     const r = await fetch('audio/us/s4_54_160.mp3');
     const blob = await r.blob();
-    const url = URL.createObjectURL(blob);
-    $('#playback').src = url; $('#playback').hidden = false;
+    lastResults = {};
+    lastBlob = blob; lastBlobLabel = '示例 s4_54_160';
+    if (lastUrl) { try { URL.revokeObjectURL(lastUrl); } catch (e) {} }
+    lastUrl = URL.createObjectURL(blob);
+    $('#playback').src = lastUrl; $('#playback').hidden = false;
+    updateRetryButtons();
     await transcribeBlob(blob, '示例 s4_54_160');
   } catch (e) {
     setStatus('示例失败：' + e.message, '#e5484d');
   }
 };
+
+$('#playRecBtn').onclick = () => {
+  if (!lastBlob) return;
+  try { const pb = $('#playback'); pb.currentTime = 0; pb.play(); } catch (e) {}
+};
+
+async function retryWith(modelId) {
+  if (!lastBlob) { setStatus('请先录一段音（或点示例音频）'); return; }
+  try {
+    setStatus(`准备用 ${modelId} 识别这段录音…`);
+    await ensureModel(modelId);
+    await transcribeBlob(lastBlob, `重识别 ${lastBlobLabel}`);
+  } catch (e) {
+    setStatus('重识别失败：' + (e && e.message ? e.message : e), '#e5484d');
+  }
+}
+$('#retryTiny').onclick = () => retryWith('whisper-tiny.en');
+$('#retryBase').onclick = () => retryWith('whisper-base.en');
 
 $('#recBtn').onclick = async () => {
   if (!transcriber) { setStatus('请先加载模型'); return; }
@@ -209,6 +291,12 @@ $('#recBtn').onclick = async () => {
     $('#result').textContent = '';
     const rawProc = $('#recProc').value === 'raw';
     recStream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: !rawProc, noiseSuppression: !rawProc } });
+    let trackSettings = {};
+    try {
+      const tr = recStream.getAudioTracks()[0];
+      if (tr && tr.getSettings) trackSettings = tr.getSettings();
+    } catch (e) {}
+    log(`录音处理选择：${$('#recProc').value}；浏览器实际设置：${JSON.stringify(trackSettings)}`);
     chunks = [];
     let mime = '';
     if (MediaRecorder.isTypeSupported('audio/webm')) mime = 'audio/webm';
@@ -220,8 +308,13 @@ $('#recBtn').onclick = async () => {
       const type = recorder.mimeType || mime || 'audio/webm';
       const blob = new Blob(chunks, { type });
       log(`录音完成：${(blob.size / 1024).toFixed(1)} KB，type=${type}，${((performance.now() - recStart) / 1000).toFixed(1)} 秒`);
-      const url = URL.createObjectURL(blob);
-      $('#playback').src = url; $('#playback').hidden = false;
+      lastResults = {};
+      lastBlob = blob; lastBlobLabel = '麦克风录音';
+      if (lastUrl) { try { URL.revokeObjectURL(lastUrl); } catch (e) {} }
+      lastUrl = URL.createObjectURL(blob);
+      $('#playback').src = lastUrl; $('#playback').hidden = false;
+      updateRetryButtons();
+      renderCompare();
       await transcribeBlob(blob, '麦克风录音');
     };
     recStart = performance.now();
@@ -256,8 +349,9 @@ async function updateCacheInfo() {
   } catch (e) { el.textContent = ''; }
 }
 window.__speechTest = { loadModel, transcribeBlob, decodeTo16k, updateCacheInfo };
-setStatus('点「① 加载模型」开始（首次需联网下载约 40MB）');
+setStatus('点「① 加载模型」开始（首次需联网）；录音后可用两个按钮让同一段录音分别走 tiny.en / base.en');
 updateCacheInfo();
+updateRetryButtons();
 </script>
 </body>
 </html>

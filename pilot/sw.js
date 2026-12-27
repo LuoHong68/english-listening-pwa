@@ -91,7 +91,7 @@ self.addEventListener('fetch', event => {
 
   // 页面、数据、脚本、样式：网络优先，失败回退缓存
   event.respondWith(
-    fetch(req).then(res => {
+    fetch(req, { cache: 'no-store' }).then(res => {
       if (res && res.ok) {
         const copy = res.clone();
         caches.open(VERSION).then(cache => cache.put(req, copy)).catch(() => {});
