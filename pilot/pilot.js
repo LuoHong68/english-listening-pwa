@@ -490,7 +490,25 @@ async function openRecords() {
 
 /* ---------- 随身听（连续播放） ---------- */
 const radioAudio = new Audio();
-const R = { playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, enPauseTimes: 1, loop: true, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null };
+const R = {
+  playing: false, idx: 0, mode: 'en_pause_en', pause: 0, rate: 1, enTimes: 2, enPauseTimes: 1,
+  loop: true, unit: 'seq', groupRounds: 1, afterGroup: 'next', groupStart: 0, round: 1,
+  sessionActive: false, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null
+};
+const RADIO_PREFS_KEY = 'elp_pilot_radio';
+const RADIO_STATE_KEY = 'elp_pilot_radio_state_v1';
+const RADIO_MODE_NAMES = { pure_en: '纯英文', en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
+
+function radioState() {
+  return {
+    unit: R.unit, idx: R.idx, round: R.round, groupStart: R.groupStart,
+    groupRounds: R.groupRounds, afterGroup: R.afterGroup, loop: R.loop,
+    sessionActive: R.sessionActive
+  };
+}
+function radioGroupAt(i) {
+  return RadioLogic.groupAt(S.items.length, R.unit, R.groupStart, i);
+}
 
 function radioStop() {
   R.playing = false;
@@ -529,16 +547,63 @@ function radioWait(ms) {
     R.timer = setTimeout(() => { R.resolveWait = null; res(); }, ms);
   });
 }
+function radioSyncUI() {
+  const set = (sel, val) => { const el = $(sel); if (el) el.value = val; };
+  set('#radioPause', String(R.pause));
+  set('#radioRate', String(R.rate));
+  set('#radioEnTimes', String(R.enTimes));
+  set('#radioEnPauseTimes', String(R.enPauseTimes));
+  const lp = $('#radioLoop'); if (lp) lp.checked = R.loop;
+  $$('#radioModes .state').forEach(b => b.classList.toggle('on', b.dataset.rm === R.mode));
+  $$('#radioUnits .state').forEach(b => b.classList.toggle('on', b.dataset.unit === R.unit));
+  const rv = R.groupRounds === Infinity ? 'inf' : String(R.groupRounds);
+  $$('#radioRounds .state').forEach(b => b.classList.toggle('on', b.dataset.rounds === rv));
+  $$('#radioAfter .state').forEach(b => b.classList.toggle('on', b.dataset.after === R.afterGroup));
+  const grouped = R.unit !== 'seq';
+  const inf = grouped && R.groupRounds === Infinity;
+  const epw = $('#radioEnPauseWrap'); if (epw) epw.hidden = R.mode !== 'en_pause_en';
+  const etw = $('#radioEnTimesWrap'); if (etw) etw.hidden = R.mode !== 'en_zh_en';
+  const gopt = $('#radioGroupOpts'); if (gopt) gopt.hidden = !grouped;
+  const arow = $('#radioAfter'); if (arow) arow.hidden = !grouped || inf;
+  const lwrap = $('#radioLoopWrap'); if (lwrap) lwrap.hidden = inf || (grouped && R.afterGroup === 'stop');
+  const gjump = $('#radioGroupJumpRow'); if (gjump) gjump.hidden = !grouped;
+}
 function radioRender() {
   const it = S.items[R.idx];
   if (!it) return;
-  const modes = { en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
-  const modeLabel = R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)`
-    : (R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : modes[R.mode]);
-  $('#radioIdx').textContent = `${R.idx + 1} / ${S.items.length} · ${modeLabel} · ${R.rate}x · ${S.accent === 'us' ? '美音' : '英音'}`;
+  const modeLabel = R.mode === 'pure_en' ? '纯英文'
+    : (R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)`
+      : (R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : (RADIO_MODE_NAMES[R.mode] || R.mode)));
+  $('#radioIdx').textContent = `第 ${R.idx + 1} / ${S.items.length} 句 · ${modeLabel} · ${R.rate}x · ${S.accent === 'us' ? '美音' : '英音'}`;
+  const meta = $('#radioMeta');
+  if (meta) {
+    if (R.unit === 'seq') {
+      meta.textContent = `顺序播放 · ${R.loop ? '全部播完后从头循环' : '播完停止'}`;
+    } else {
+      const g = radioGroupAt(R.idx);
+      const gName = R.unit === 'one' ? '单句一组' : `5句一组（第${g[0] + 1}–${g[1] + 1}句）`;
+      const rounds = R.groupRounds === Infinity ? '无限' : R.groupRounds;
+      const tail = R.groupRounds === Infinity ? '本组无限循环'
+        : (R.afterGroup === 'stop' ? '本组后停止' : `自动下一组${R.loop ? ' · 全部播完从头循环' : ''}`);
+      meta.textContent = `${gName} · 第 ${R.round} / ${rounds} 遍 · ${tail}`;
+    }
+  }
   $('#radioText').textContent = it.text;
   $('#radioZh').textContent = it.zh || '';
-  $$('#radioModes .state').forEach(b => b.classList.toggle('on', b.dataset.rm === R.mode));
+  radioSyncUI();
+}
+function finishRadio(status) {
+  R.sessionActive = false;
+  radioStop();
+  radioSaveState(status);
+  radioRender();
+}
+function radioAdvance() {
+  const res = RadioLogic.advance(radioState(), S.items.length);
+  R.idx = res.idx;
+  R.round = res.round;
+  if (res.done) { finishRadio(res.done); return false; }
+  return true;
 }
 async function radioLoop() {
   const token = R.token;
@@ -546,10 +611,14 @@ async function radioLoop() {
     const it = S.items[R.idx];
     if (!it) break;
     radioRender();
+    radioSaveState('playing');
     const en = `audio/${S.accent}/${it.id}.mp3`;
     const zh = `audio/zh/${it.id}.mp3`;
     const gap = R.pause === 0 ? 0 : 600;   // 句内切换间隔：0 秒时也不额外等待
-    if (R.mode === 'en_pause_en') {
+    if (R.mode === 'pure_en') {
+      await radioPlaySrc(en); if (token !== R.token) return;
+      await radioWait(R.pause * 1000); if (token !== R.token) return;
+    } else if (R.mode === 'en_pause_en') {
       const times = Math.max(1, R.enPauseTimes || 1);
       for (let k = 0; k < times; k++) {
         await radioPlaySrc(en); if (token !== R.token) return;
@@ -572,16 +641,19 @@ async function radioLoop() {
       await radioWait(R.pause * 500); if (token !== R.token) return;
     }
     if (token !== R.token) return;
-    R.idx++;
-    if (R.idx >= S.items.length) {
-      if (R.loop) R.idx = 0;
-      else { R.idx = S.items.length - 1; radioStop(); radioRender(); break; }
-    }
+    if (!radioAdvance()) return;
   }
 }
 function radioStart() {
   if (R.playing) return;
   stopAudio();
+  const rb = $('#resumeBox'); if (rb) rb.hidden = true;
+  // 全新开始（非暂停/非恢复）时：从当前句开始分组
+  if (R.unit !== 'seq' && !R.sessionActive) {
+    R.groupStart = R.idx;
+    R.round = 1;
+  }
+  R.sessionActive = true;
   R.playing = true;
   R.token++;
   $('#radioToggle').textContent = '⏸ 暂停';
@@ -591,50 +663,202 @@ function radioStart() {
   radioLoop();
 }
 function radioToggle() {
-  if (R.playing) { radioStop(); } else { radioStart(); }
+  if (R.playing) {
+    radioStop();
+    if (R.sessionActive) radioSaveState('paused');
+  } else {
+    radioStart();
+  }
   radioRender();
+}
+function radioMoveSentence(d) {
+  const n = S.items.length;
+  if (!n) return;
+  const res = RadioLogic.moveSentence(radioState(), n, d);
+  R.idx = res.idx;
+  R.round = res.round;
+  if (res.groupStart !== undefined) R.groupStart = res.groupStart;
+  if (R.playing) { radioStop(); radioStart(); }
+  else { radioRender(); if (R.sessionActive) radioSaveState('paused'); }
+}
+function radioJumpGroup(d) {
+  const n = S.items.length;
+  if (!n || R.unit === 'seq') return;
+  const res = RadioLogic.jumpGroup(radioState(), n, d);
+  R.idx = res.idx;
+  R.round = res.round;
+  if (res.groupStart !== undefined) R.groupStart = res.groupStart;
+  if (R.playing) { radioStop(); radioStart(); }
+  else { radioRender(); if (R.sessionActive) radioSaveState('paused'); }
 }
 function radioSavePrefs() {
   try {
-    localStorage.setItem('elp_pilot_radio', JSON.stringify({
-      pause: R.pause, rate: R.rate, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes, loop: R.loop
+    localStorage.setItem(RADIO_PREFS_KEY, JSON.stringify({
+      v: 2, mode: R.mode, unit: R.unit,
+      groupRounds: R.groupRounds === Infinity ? 'inf' : R.groupRounds,
+      afterGroup: R.afterGroup, loop: R.loop, pause: R.pause, rate: R.rate,
+      enTimes: R.enTimes, enPauseTimes: R.enPauseTimes
     }));
   } catch (e) {}
 }
 function radioLoadPrefs() {
   try {
-    const p = JSON.parse(localStorage.getItem('elp_pilot_radio') || '{}');
+    const p = JSON.parse(localStorage.getItem(RADIO_PREFS_KEY) || '{}');
     if ([0, 1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
     if ([0.8, 1, 1.2].indexOf(Number(p.rate)) >= 0) R.rate = Number(p.rate);
     if ([1, 2].indexOf(Number(p.enTimes)) >= 0) R.enTimes = Number(p.enTimes);
     if ([1, 2, 3].indexOf(Number(p.enPauseTimes)) >= 0) R.enPauseTimes = Number(p.enPauseTimes);
     if (typeof p.loop === 'boolean') R.loop = p.loop;
+    if (RADIO_MODE_NAMES[p.mode]) R.mode = p.mode;
+    if (['seq', 'one', 'five'].indexOf(p.unit) >= 0) R.unit = p.unit;
+    if (p.groupRounds === 'inf') R.groupRounds = Infinity;
+    else if ([1, 2, 3].indexOf(Number(p.groupRounds)) >= 0) R.groupRounds = Number(p.groupRounds);
+    if (p.afterGroup === 'next' || p.afterGroup === 'stop') R.afterGroup = p.afterGroup;
   } catch (e) {}
+}
+function readRadioState() {
+  try {
+    const s = JSON.parse(localStorage.getItem(RADIO_STATE_KEY) || 'null');
+    return (s && s.v === 1 && typeof s.idx === 'number') ? s : null;
+  } catch (e) { return null; }
+}
+function radioSaveState(status) {
+  const n = S.items.length;
+  if (!n) return;
+  const i = Math.max(0, Math.min(n - 1, R.idx));
+  const it = S.items[i];
+  if (!it) return;
+  try {
+    localStorage.setItem(RADIO_STATE_KEY, JSON.stringify({
+      v: 1, status: status, idx: i, id: it.id,
+      groupStart: R.groupStart, round: R.round, unit: R.unit,
+      groupRounds: R.groupRounds === Infinity ? 'inf' : R.groupRounds,
+      afterGroup: R.afterGroup, mode: R.mode, loop: R.loop, pause: R.pause, rate: R.rate,
+      enTimes: R.enTimes, enPauseTimes: R.enPauseTimes, accent: S.accent,
+      updatedAt: new Date().toISOString()
+    }));
+  } catch (e) {}
+}
+function radioApplyState(s, opts) {
+  if (!s) return;
+  if ([0, 1, 2, 4].indexOf(Number(s.pause)) >= 0) R.pause = Number(s.pause);
+  if ([0.8, 1, 1.2].indexOf(Number(s.rate)) >= 0) R.rate = Number(s.rate);
+  if ([1, 2].indexOf(Number(s.enTimes)) >= 0) R.enTimes = Number(s.enTimes);
+  if ([1, 2, 3].indexOf(Number(s.enPauseTimes)) >= 0) R.enPauseTimes = Number(s.enPauseTimes);
+  if (typeof s.loop === 'boolean') R.loop = s.loop;
+  if (RADIO_MODE_NAMES[s.mode]) R.mode = s.mode;
+  if (['seq', 'one', 'five'].indexOf(s.unit) >= 0) R.unit = s.unit;
+  if (s.groupRounds === 'inf') R.groupRounds = Infinity;
+  else if ([1, 2, 3].indexOf(Number(s.groupRounds)) >= 0) R.groupRounds = Number(s.groupRounds);
+  if (s.afterGroup === 'next' || s.afterGroup === 'stop') R.afterGroup = s.afterGroup;
+  if (s.accent === 'us' || s.accent === 'gb') S.accent = s.accent;
+  const n = Math.max(1, S.items.length || 1);
+  if (opts && opts.resetPosition) {
+    R.idx = 0; R.groupStart = 0; R.round = 1;
+  } else {
+    R.idx = Math.max(0, Math.min(n - 1, Number(s.idx) || 0));
+    R.groupStart = (R.unit === 'seq') ? 0 : Math.max(0, Math.min(n - 1, Number(s.groupStart) || 0));
+    R.round = Math.max(1, Number(s.round) || 1);
+  }
+  const ab = $('#accentBtn'); if (ab) ab.textContent = S.accent === 'us' ? '美音' : '英音';
+  try { localStorage.setItem('elp_pilot_accent', S.accent); } catch (e) {}
+  prefetchAudio();
+}
+function radioShowResume() {
+  const box = $('#resumeBox');
+  if (!box) return;
+  const s = readRadioState();
+  if (!s || R.playing) { box.hidden = true; return; }
+  const txt = $('#resumeText'), cont = $('#resumeBtn'), fresh = $('#resumeFreshBtn');
+  const n = S.items.length || 1;
+  const idx = Math.max(0, Math.min(n - 1, Number(s.idx) || 0));
+  const modeName = RADIO_MODE_NAMES[s.mode] || s.mode;
+  const roundInfo = s.unit === 'seq' ? '顺序播放'
+    : `${s.unit === 'one' ? '单句一组' : '5句一组'} · 第 ${s.round}/${s.groupRounds === 'inf' ? '无限' : s.groupRounds} 遍`;
+  const pos = `第 ${idx + 1} 句（${roundInfo}）`;
+  if (s.status === 'group_done') {
+    txt.textContent = `上次：本组已播放完成 · ${pos} · ${modeName}`;
+    cont.hidden = false; cont.textContent = '↻ 重听本组';
+  } else if (s.status === 'all_done') {
+    txt.textContent = `上次：已全部播放完成 · ${pos} · ${modeName}`;
+    cont.hidden = true;
+  } else {
+    txt.textContent = `上次：${pos} · ${modeName}`;
+    cont.hidden = false; cont.textContent = '▶ 继续上次';
+  }
+  fresh.textContent = s.status === 'all_done' ? '▶ 从头开始' : '从头开始';
+  box.hidden = false;
 }
 function radioBind() {
   radioLoadPrefs();
-  $('#radioPause').value = String(R.pause);
-  $('#radioRate').value = String(R.rate);
-  $('#radioEnTimes').value = String(R.enTimes);
-  $('#radioEnPauseTimes').value = String(R.enPauseTimes);
-  $('#radioLoop').checked = R.loop;
+  radioSyncUI();
   $('#radioBtn').addEventListener('click', () => {
     $('#radioPanel').hidden = false;
     radioRender();
+    radioShowResume();
   });
-  $('#closeRadio').addEventListener('click', () => { radioStop(); $('#radioPanel').hidden = true; });
+  $('#closeRadio').addEventListener('click', () => {
+    radioStop();
+    if (R.sessionActive) radioSaveState('paused');
+    $('#radioPanel').hidden = true;
+  });
   $('#radioToggle').addEventListener('click', radioToggle);
-  $('#radioPrev').addEventListener('click', () => {
-    R.idx = Math.max(0, R.idx - 1);
-    if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  $('#radioPrev').addEventListener('click', () => radioMoveSentence(-1));
+  $('#radioNext').addEventListener('click', () => radioMoveSentence(1));
+  $('#radioPrevGroup').addEventListener('click', () => radioJumpGroup(-1));
+  $('#radioNextGroup').addEventListener('click', () => radioJumpGroup(1));
+  $('#resumeBtn').addEventListener('click', () => {
+    const s = readRadioState();
+    if (!s) return;
+    radioApplyState(s, { resetPosition: false });
+    if (s.status === 'group_done') {
+      if (R.unit !== 'seq') { R.idx = radioGroupAt(R.idx)[0]; R.round = 1; }
+      R.sessionActive = true;
+    } else {
+      R.sessionActive = true;   // 恢复原分组边界与轮次
+    }
+    $('#resumeBox').hidden = true;
+    radioSyncUI(); radioRender(); radioStart();
   });
-  $('#radioNext').addEventListener('click', () => {
-    R.idx = Math.min(S.items.length - 1, R.idx + 1);
-    if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  $('#resumeFreshBtn').addEventListener('click', () => {
+    const s = readRadioState();
+    if (s) radioApplyState(s, { resetPosition: true });
+    else { R.idx = 0; R.groupStart = 0; R.round = 1; }
+    R.sessionActive = false;
+    $('#resumeBox').hidden = true;
+    radioSyncUI(); radioRender(); radioStart();
   });
   $$('#radioModes .state').forEach(b => b.addEventListener('click', () => {
-    R.mode = b.dataset.rm;
+    const m = b.dataset.rm;
+    if (!RADIO_MODE_NAMES[m] || R.mode === m) return;
+    R.mode = m;
+    radioSavePrefs();
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  }));
+  $$('#radioUnits .state').forEach(b => b.addEventListener('click', () => {
+    const u = b.dataset.unit;
+    if (['seq', 'one', 'five'].indexOf(u) < 0 || R.unit === u) return;
+    const wasPlaying = R.playing;
+    if (wasPlaying) radioStop();
+    R.unit = u;
+    R.sessionActive = false;
+    R.round = 1;
+    if (u === 'seq') R.groupStart = 0; else R.groupStart = R.idx;
+    radioSavePrefs();
+    if (wasPlaying) radioStart(); else radioRender();
+  }));
+  $$('#radioRounds .state').forEach(b => b.addEventListener('click', () => {
+    R.groupRounds = b.dataset.rounds === 'inf' ? Infinity : (Number(b.dataset.rounds) || 1);
+    if (R.groupRounds !== Infinity && R.unit !== 'seq' && R.round > R.groupRounds) {
+      R.round = 1; R.idx = radioGroupAt(R.idx)[0];
+    }
+    radioSavePrefs();
+    if (R.playing) { radioStop(); radioStart(); } else radioRender();
+  }));
+  $$('#radioAfter .state').forEach(b => b.addEventListener('click', () => {
+    R.afterGroup = b.dataset.after === 'stop' ? 'stop' : 'next';
+    radioSavePrefs();
+    radioRender();
   }));
   $('#radioPause').addEventListener('change', e => {
     const v = Number(e.target.value);
@@ -657,7 +881,10 @@ function radioBind() {
     radioSavePrefs();
     if (R.playing) { radioStop(); radioStart(); } else radioRender();
   });
-  $('#radioLoop').addEventListener('change', e => { R.loop = e.target.checked; radioSavePrefs(); });
+  $('#radioLoop').addEventListener('change', e => {
+    R.loop = e.target.checked;
+    radioSavePrefs(); radioRender();
+  });
 }
 
 /* ---------- 按钮按下反馈（iOS 需要 touchstart 才稳定触发 :active；同时加 .pressing 兜底） ---------- */
@@ -694,6 +921,7 @@ async function boot() {
   }
   S.idx = 0;
   renderItem();
+  radioRender();
   document.documentElement.dataset.ready = '1';
 }
 boot();

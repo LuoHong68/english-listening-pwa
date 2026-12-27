@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f5f7">
 <title>听说试点 · 第四阶段第54部分</title>
-<link rel="stylesheet" href="pilot.css?v=13">
+<link rel="stylesheet" href="pilot.css?v=14">
 <script>
 /* 注册试点页自己的 SW（更具体的作用域会接管 /pilot/ 下的请求，避免被主站 SW 缓存旧文件） */
 if ('serviceWorker' in navigator) {
@@ -18,7 +18,7 @@ if ('serviceWorker' in navigator) {
 <header class="top">
   <div class="titles">
     <div class="t1">听说试点</div>
-    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v13</span></div>
+    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v14</span></div>
   </div>
   <div class="top-right">
     <button id="accentBtn" class="mini">美音</button>
@@ -128,13 +128,46 @@ if ('serviceWorker' in navigator) {
       <b>随身听</b>
       <button id="closeRadio" class="mini">关闭</button>
     </div>
-    <div class="row3" id="radioModes">
+
+    <div id="resumeBox" class="resume-box" hidden>
+      <div id="resumeText" class="radio-meta"></div>
+      <div class="row2" style="margin-top:8px">
+        <button id="resumeBtn" class="btn primary">▶ 继续上次</button>
+        <button id="resumeFreshBtn" class="btn">从头开始</button>
+      </div>
+    </div>
+
+    <div class="label">播放模式</div>
+    <div class="grid2" id="radioModes">
+      <button class="state" data-rm="pure_en">纯英文</button>
       <button class="state on" data-rm="en_pause_en">英停英</button>
       <button class="state" data-rm="en_zh_en">英中英</button>
       <button class="state" data-rm="zh_pause_en">中停英</button>
     </div>
+
+    <div class="label small">循环单位</div>
+    <div class="row3" id="radioUnits">
+      <button class="state on" data-unit="seq">顺序播放</button>
+      <button class="state" data-unit="one">单句</button>
+      <button class="state" data-unit="five">5句</button>
+    </div>
+    <div id="radioGroupOpts" hidden>
+      <div class="label small">每组播放</div>
+      <div class="row2" id="radioRounds">
+        <button class="state" data-rounds="1">1 遍</button>
+        <button class="state" data-rounds="2">2 遍</button>
+        <button class="state" data-rounds="3">3 遍</button>
+        <button class="state" data-rounds="inf">无限</button>
+      </div>
+      <div class="row2 second" id="radioAfter">
+        <button class="state" data-after="next">自动下一组</button>
+        <button class="state" data-after="stop">本组后停止</button>
+      </div>
+    </div>
+
     <div class="radio-now">
       <div id="radioIdx" class="progress"></div>
+      <div id="radioMeta" class="radio-meta"></div>
       <div id="radioText" class="radio-text"></div>
       <div id="radioZh" class="radio-zh"></div>
     </div>
@@ -142,6 +175,10 @@ if ('serviceWorker' in navigator) {
       <button id="radioPrev" class="btn">← 上一句</button>
       <button id="radioToggle" class="btn primary">▶ 开始</button>
       <button id="radioNext" class="btn">下一句 →</button>
+    </div>
+    <div class="row2 second" id="radioGroupJumpRow" hidden>
+      <button id="radioPrevGroup" class="btn">← 上一组</button>
+      <button id="radioNextGroup" class="btn">下一组 →</button>
     </div>
     <div class="row2 second">
       <label class="radio-opt">停顿
@@ -152,7 +189,7 @@ if ('serviceWorker' in navigator) {
           <option value="4">4 秒</option>
         </select>
       </label>
-      <label class="radio-opt"><input type="checkbox" id="radioLoop" checked> 循环播放</label>
+      <label class="radio-opt" id="radioLoopWrap"><input type="checkbox" id="radioLoop" checked> 全部播完后从头循环</label>
     </div>
     <div class="row2 second">
       <label class="radio-opt">语速
@@ -162,7 +199,7 @@ if ('serviceWorker' in navigator) {
           <option value="1.2">1.2x 快</option>
         </select>
       </label>
-      <label class="radio-opt">英停英英语
+      <label class="radio-opt" id="radioEnPauseWrap">英停英英语
         <select id="radioEnPauseTimes">
           <option value="1" selected>1 遍</option>
           <option value="2">2 遍</option>
@@ -171,19 +208,20 @@ if ('serviceWorker' in navigator) {
       </label>
     </div>
     <div class="row2 second">
-      <label class="radio-opt">英中英英语
+      <label class="radio-opt" id="radioEnTimesWrap">英中英英语
         <select id="radioEnTimes">
           <option value="1">1 遍</option>
           <option value="2" selected>2 遍</option>
         </select>
       </label>
     </div>
-    <div class="note">英停英 = 听理解（英语可设 1～3 遍 → 停顿 → 下一句）；中停英 = 开口表达（中文提示 → 停顿 → 英文）；英中英 = 听 + 核对（英语可选 1 遍或 2 遍）。关掉屏幕/放进兜里也会继续播（需浏览器允许后台播放）。</div>
+    <div class="note">纯英文 = 泛听磨耳朵（英文 1 遍）；英停英 = 辨听跟读（英语可设 1～3 遍）；英中英 = 听 + 核对（英语可选 1 遍或 2 遍）；中停英 = 开口表达。关掉屏幕/放进兜里也会继续播（需浏览器允许后台播放）。</div>
   </div>
 </div>
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="pilot.js?v=13"></script>
+<script src="radio-logic.js?v=14"></script>
+<script src="pilot.js?v=14"></script>
 </body>
 </html>
