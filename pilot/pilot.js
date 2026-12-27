@@ -892,7 +892,7 @@ const dictAudio = new Audio();
 const D = {
   open: false, idx: 0, session: null, rate: 1, plays: 0, done: false, playing: false, token: 0,
   sel: 0, partialText: '', lastInput: '', flashIdx: -1, flashTimer: null, wasFocused: false,
-  recognizing: false, sr: null, lastFinalIndex: -1
+  recognizing: false, sr: null, lastFinalIndex: -1, speechAttempts: 0
 };
 const DICT_MSG_DEFAULT = '点横线直接打字，打对自动跳下一格；或点「🎤 说话」说整句，对的词自动上横线';
 
@@ -938,6 +938,7 @@ function dictStartSpeech() {
     D.sr = rec;
     D.recognizing = true;
     D.lastFinalIndex = -1;
+    const rawEl = $('#dictRaw'); if (rawEl) { rawEl.hidden = true; rawEl.textContent = ''; }
     rec.lang = S.accent === 'gb' ? 'en-GB' : 'en-US';
     rec.continuous = true;
     rec.interimResults = true;
@@ -956,8 +957,24 @@ function dictStartSpeech() {
         if (r.isFinal) { finals += ' ' + r[0].transcript; D.lastFinalIndex = i; }
         else interim += ' ' + r[0].transcript;
       }
+      const rawEl = $('#dictRaw');
+      if (rawEl && (finals.trim() || interim.trim())) {
+        rawEl.hidden = false;
+        rawEl.textContent = '🎤 识别原文：' + (finals.trim() || interim.trim());
+      }
       if (finals.trim()) {
-        dictProcessBulk(finals.trim(), { speech: true });
+        const before = D.session ? DictationLogic.stats(D.session).self : 0;
+        D.speechAttempts++;
+        const r = dictProcessBulk(finals.trim(), { speech: true }) || { ok: 0, bad: [] };
+        const after = D.session ? DictationLogic.stats(D.session).self : 0;
+        const total = D.session ? D.session.words.length : 0;
+        if (!D.done) {
+          const m = $('#dictMsg');
+          if (r.ok) { m.textContent = `✓ 本次新增 ${after - before} 词，累计 ${after}/${total}`; m.className = 'note ok'; }
+          else if (r.bad.length) { m.textContent = `未匹配：${r.bad.join(' ')}，请再说一次`; m.className = 'note warn'; }
+          dictRenderHeader();
+          dictUpdateTools();
+        }
       } else if (interim.trim()) {
         const m = $('#dictMsg');
         m.textContent = `🎤 听到：${interim.trim()}`;
@@ -1038,7 +1055,7 @@ function dictRenderHeader() {
   $('#dictDoneNext').disabled = D.idx === S.items.length - 1;
   $$('#dictRateRow .state').forEach(b => b.classList.toggle('on', Number(b.dataset.dr) === D.rate));
   if (D.done) {
-    $('#dictDoneStats').innerHTML = `独立听出：<b>${st.self}</b> / ${st.total} 词<br>提示获得：${st.hint} 词　显示答案：${st.answer} 词<br>原声播放：${D.plays} 遍`;
+    $('#dictDoneStats').innerHTML = `独立听出：<b>${st.self}</b> / ${st.total} 词<br>提示获得：${st.hint} 词　显示答案：${st.answer} 词<br>原声播放：${D.plays} 遍　口语识别：${D.speechAttempts} 段`;
   }
 }
 function dictRenderLines() {
@@ -1105,7 +1122,7 @@ function dictShowDone(kind) {
   $('#dictDoneTitle').textContent = kind === 'reveal' ? '答案已显示' : '🎉 听写完成';
   $('#dictDoneEn').textContent = it.text;
   $('#dictDoneZh').textContent = it.zh || '';
-  $('#dictDoneStats').innerHTML = `独立听出：<b>${st.self}</b> / ${st.total} 词<br>提示获得：${st.hint} 词　显示答案：${st.answer} 词<br>原声播放：${D.plays} 遍`;
+  $('#dictDoneStats').innerHTML = `独立听出：<b>${st.self}</b> / ${st.total} 词<br>提示获得：${st.hint} 词　显示答案：${st.answer} 词<br>原声播放：${D.plays} 遍　口语识别：${D.speechAttempts} 段`;
   $('#dictDone').hidden = false;
   D.wasFocused = false;
   dictBlur();
@@ -1138,6 +1155,8 @@ function dictStartSentence(i) {
   D.partialText = '';
   D.lastInput = '';
   D.flashIdx = -1;
+  D.speechAttempts = 0;
+  const rawEl0 = $('#dictRaw'); if (rawEl0) { rawEl0.hidden = true; rawEl0.textContent = ''; }
   if (D.flashTimer) { clearTimeout(D.flashTimer); D.flashTimer = null; }
   dictStopAudio();
   dictBlur();
@@ -1190,7 +1209,7 @@ function dictPlay() {
 }
 function dictProcessBulk(text, opts) {
   const s = D.session;
-  if (!s || D.done) return;
+  if (!s || D.done) return { ok: 0, bad: [] };
   const speech = !!(opts && opts.speech);
   const tokens = DictationLogic.splitInput(text);
   let ok = 0;
@@ -1227,6 +1246,7 @@ function dictProcessBulk(text, opts) {
   dictRenderHeader();
   dictUpdateTools();
   if (DictationLogic.isComplete(s)) dictShowDone('done');
+  return { ok: ok, bad: bad };
 }
 // 逐字母输入：只保留能成为某个未填单词前缀的字母；凑成完整正确单词自动填上并跳到下一格
 function dictTypeLetter(rawCh) {
