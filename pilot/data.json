@@ -7,10 +7,20 @@
     "category": "短句",
     "text": "Hurry, get on!",
     "zh": "快点，上车！",
-    "chunks": ["Hurry,", "get on!"],
+    "chunks": [
+      "Hurry,",
+      "get on!"
+    ],
     "sceneHint": "在车站赶车，催促同伴上车。",
-    "keywords": ["hurry", "get on"],
-    "tip": "get on = 上车（公交、火车等）；get off = 下车。"
+    "keywords": [
+      "hurry",
+      "get on"
+    ],
+    "tip": "get on = 上车（公交、火车等）；get off = 下车。",
+    "ipa": {
+      "us": "/ˈhɜːri ɡɛˈɾɑːn/",
+      "note": "get on 连读，t 变成闪音 /ɾ/（像很轻的 d），读成 ˈhɜːri ɡɛ-ɾɑːn；不要拆成 get / on 两个词。"
+    }
   },
   {
     "id": "s4_54_016",
@@ -27,8 +37,18 @@
       "to the museum from there."
     ],
     "sceneHint": "在城里问路、指路，说明方向和距离。",
-    "keywords": ["north", "two blocks", "subway station", "train", "museum"],
-    "tip": "walk north 向北走；for two blocks 两个街区；be able to 能够。"
+    "keywords": [
+      "north",
+      "two blocks",
+      "subway station",
+      "train",
+      "museum"
+    ],
+    "tip": "walk north 向北走；for two blocks 两个街区；be able to 能够。",
+    "ipa": {
+      "us": "/ɪf jə wɑk nɔrθ fər ˈtu blɑks | juːl faɪnd ə ˈsʌbweɪ ˈsteɪʃən ‖ juːl bi ˈeɪbəl tə ɡɛˈɾɑːnə treɪn tə ðə mjuˈziːəm frəm ðɛr/",
+      "note": "you /jə/、for /fər/、to /tə/、a /ə/、the /ðə/、from /frəm/ 多为弱读；find a 可连读成 ˈfaɪndə；get on a 连读成 ɡɛˈɾɑːnə，t 变闪音 /ɾ/；north for 的 r 连到 for 上。"
+    }
   },
   {
     "id": "s4_54_168",
@@ -38,10 +58,20 @@
     "category": "连读/弱读",
     "text": "How do you feel about taking the subway?",
     "zh": "你觉得坐地铁怎么样？",
-    "chunks": ["How do you feel about", "taking the subway?"],
+    "chunks": [
+      "How do you feel about",
+      "taking the subway?"
+    ],
     "sceneHint": "讨论交通方式，征求朋友的意见。",
-    "keywords": ["feel about", "subway"],
-    "tip": "How do you feel about + 名词/动名词？用来征求对方意见；about 后动词用 -ing。"
+    "keywords": [
+      "feel about",
+      "subway"
+    ],
+    "tip": "How do you feel about + 名词/动名词？用来征求对方意见；about 后动词用 -ing。",
+    "ipa": {
+      "us": "/haʊ də jə ˈfiːl əˈbaʊt ˈteɪkɪŋ ðə ˈsʌbweɪ/",
+      "note": "do you 弱读连读成 də jə（很快时像 dʒə）；feel about 连读成 fiːləˈbaʊt；about taking 的两个 t 连在一起只读一个 t；the 在辅音前读 /ðə/。"
+    }
   },
   {
     "id": "s4_54_202",
@@ -51,10 +81,21 @@
     "category": "否定",
     "text": "You can't get on without a ticket.",
     "zh": "没有票你不能上车。",
-    "chunks": ["You can't get on", "without a ticket."],
+    "chunks": [
+      "You can't get on",
+      "without a ticket."
+    ],
     "sceneHint": "乘车前被提醒要买票。",
-    "keywords": ["can't", "get on", "ticket"],
-    "tip": "注意否定 can't；without a ticket = 没有票。"
+    "keywords": [
+      "can't",
+      "get on",
+      "ticket"
+    ],
+    "tip": "注意否定 can't；without a ticket = 没有票。",
+    "ipa": {
+      "us": "/jə kænt ɡɛˈɾɑːn wɪˈðaʊɾə ˈtɪkɪt/",
+      "note": "You 弱读 /jə/；can't 结尾的 t 常只做口型不爆破；get on 连读成 ɡɛˈɾɑːn（t 闪音）；without a 连读成 wɪˈðaʊɾə（t 闪音）；ticket 末尾 t 轻收。"
+    }
   },
   {
     "id": "s4_54_103",
@@ -64,9 +105,20 @@
     "category": "情景问答",
     "text": "Excuse me, can I exchange money here?",
     "zh": "打扰一下，我可以在这里换钱吗？",
-    "chunks": ["Excuse me,", "can I exchange money here?"],
+    "chunks": [
+      "Excuse me,",
+      "can I exchange money here?"
+    ],
     "sceneHint": "在国外旅行，到兑换点或银行询问能否换钱。",
-    "keywords": ["exchange", "money", "here"],
-    "tip": "exchange money 换钱；Excuse me 用于礼貌地引起对方注意。"
+    "keywords": [
+      "exchange",
+      "money",
+      "here"
+    ],
+    "tip": "exchange money 换钱；Excuse me 用于礼貌地引起对方注意。",
+    "ipa": {
+      "us": "/ɪkˈskjuːz mi kə naɪ ɪksˈtʃeɪndʒ ˈmʌni hɪr/",
+      "note": "Excuse 重音在第二音节；can 弱读 /kə/，can I 连读成 kə-naɪ；I exchange 连读；here 带卷舌 /hɪr/。"
+    }
   }
 ]

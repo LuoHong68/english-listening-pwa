@@ -64,13 +64,10 @@ let blobQueue = [];
 let blobBusy = 0;
 const BLOB_CONCURRENCY = 8;
 function allAudioPaths(acc) {
-  const other = acc === 'us' ? 'gb' : 'us';
   const out = [];
   S.items.forEach(it => {
     out.push(`audio/${acc}/${it.id}.mp3`, `audio/zh/${it.id}.mp3`);
     (it.chunks || []).forEach((_, i) => out.push(`audio/${acc}/${it.id}_c${i + 1}.mp3`));
-    out.push(`audio/${other}/${it.id}.mp3`);
-    (it.chunks || []).forEach((_, i) => out.push(`audio/${other}/${it.id}_c${i + 1}.mp3`));
   });
   return out;
 }
@@ -111,19 +108,15 @@ function enqueueBlob(path) {
   blobQueue.push(path);
   pumpBlobs();
 }
-// 预取顺序：当前句整句 → 全部整句+中文（随身听用）→ 当前句分段 → 其余分段 → 另一音色
+// 预取顺序（仅美音）：当前句整句 → 全部整句+中文（随身听用）→ 当前句分段 → 其余分段
 function prefetchAudio() {
   const cur = S.items[S.idx];
   if (!cur) return;
-  const acc = S.accent, other = acc === 'us' ? 'gb' : 'us';
+  const acc = S.accent;
   enqueueBlob(`audio/${acc}/${cur.id}.mp3`);
   S.items.forEach(it => { enqueueBlob(`audio/${acc}/${it.id}.mp3`); enqueueBlob(`audio/zh/${it.id}.mp3`); });
   (cur.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${cur.id}_c${i + 1}.mp3`));
   S.items.forEach(it => (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${acc}/${it.id}_c${i + 1}.mp3`)));
-  S.items.forEach(it => {
-    enqueueBlob(`audio/${other}/${it.id}.mp3`);
-    (it.chunks || []).forEach((_, i) => enqueueBlob(`audio/${other}/${it.id}_c${i + 1}.mp3`));
-  });
   updateAudioState();
 }
 function audioSrcFor(path) {
@@ -285,6 +278,10 @@ function applyHintsUI() {
   if (h.includes('scene')) lines.push('场景：' + item.sceneHint);
   if (h.includes('kw')) lines.push('关键词：' + (item.keywords || []).join(' / '));
   if (h.includes('chunk')) lines.push('语块：' + (item.chunks || []).join('  /  '));
+  if (h.includes('ipa') && item.ipa) {
+    lines.push('美音口语音标：' + item.ipa.us);
+    if (item.ipa.note) lines.push('说明：' + item.ipa.note);
+  }
   const hb = $('#hintBox');
   if (lines.length) { hb.innerHTML = lines.map(x => '<div>' + escapeHtml(x) + '</div>').join(''); hb.hidden = false; }
   else { hb.hidden = true; hb.innerHTML = ''; }
@@ -356,6 +353,7 @@ function bindEvents() {
   $('#playBtn').addEventListener('click', () => { playNormal(1); });
 
   $('#slowBtn').addEventListener('click', () => { addHint('slow'); playNormal(0.8); });
+  $('#ipaBtn').addEventListener('click', () => { addHint('ipa'); });
 
   $('#chunkBtn').addEventListener('click', () => { addHint('chunk'); playChunks(); });
 
@@ -407,15 +405,6 @@ function bindEvents() {
 
   $('#prevBtn').addEventListener('click', () => go(-1));
   $('#nextBtn').addEventListener('click', () => go(1));
-
-  $('#accentBtn').addEventListener('click', () => {
-    S.accent = S.accent === 'us' ? 'gb' : 'us';
-    $('#accentBtn').textContent = S.accent === 'us' ? '美音' : '英音';
-    stopAudio();
-    prefetchAudio();
-    if (R.playing) { radioStop(); radioStart(); } else radioRender();
-    try { localStorage.setItem('elp_pilot_accent', S.accent); } catch (e) {}
-  });
 
   $('#recordsBtn').addEventListener('click', openRecords);
   $('#closePanel').addEventListener('click', () => { $('#recordsPanel').hidden = true; });
@@ -479,7 +468,8 @@ async function openRecords() {
     const lm = { none: '没听懂', partial: '部分听懂', full: '完全听懂' };
     const sm = { cant: '说不出', unsure: '不太顺', indep: '独立说出' };
     list.innerHTML = all.map(r => {
-      const hints = (r.hints || []).join(',') || '无提示';
+      const hm = { slow: '慢速', ipa: '音标', chunk: '分段', scene: '场景', kw: '关键词', en: '英文', zh: '中文' };
+      const hints = (r.hints || []).map(x => hm[x] || x).join(',') || '无提示';
       const rt = r.retest ? (r.retest === 'pass' ? '复测✓' : '复测✗') : '未复测';
       return `<div class="rec-item"><div class="t">${escapeHtml(r.id)} · ${escapeHtml((r.text || '').slice(0, 40))}</div>` +
         `<div class="m">听力：${lm[r.listen] || '未评'}（${r.listenIndependent ? '独立' : '辅助'}） · ${rt} · 口语：${sm[r.speak] || '未评'} · 提示：${hints}</div></div>`;
@@ -574,7 +564,7 @@ function radioRender() {
   const modeLabel = R.mode === 'pure_en' ? '纯英文'
     : (R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)`
       : (R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : (RADIO_MODE_NAMES[R.mode] || R.mode)));
-  $('#radioIdx').textContent = `第 ${R.idx + 1} / ${S.items.length} 句 · ${modeLabel} · ${R.rate}x · ${S.accent === 'us' ? '美音' : '英音'}`;
+  $('#radioIdx').textContent = `第 ${R.idx + 1} / ${S.items.length} 句 · ${modeLabel} · ${R.rate}x · 美音`;
   const meta = $('#radioMeta');
   if (meta) {
     if (R.unit === 'seq') {
@@ -751,7 +741,6 @@ function radioApplyState(s, opts) {
   if (s.groupRounds === 'inf') R.groupRounds = Infinity;
   else if ([1, 2, 3].indexOf(Number(s.groupRounds)) >= 0) R.groupRounds = Number(s.groupRounds);
   if (s.afterGroup === 'next' || s.afterGroup === 'stop') R.afterGroup = s.afterGroup;
-  if (s.accent === 'us' || s.accent === 'gb') S.accent = s.accent;
   const n = Math.max(1, S.items.length || 1);
   if (opts && opts.resetPosition) {
     R.idx = 0; R.groupStart = 0; R.round = 1;
@@ -760,8 +749,6 @@ function radioApplyState(s, opts) {
     R.groupStart = (R.unit === 'seq') ? 0 : Math.max(0, Math.min(n - 1, Number(s.groupStart) || 0));
     R.round = Math.max(1, Number(s.round) || 1);
   }
-  const ab = $('#accentBtn'); if (ab) ab.textContent = S.accent === 'us' ? '美音' : '英音';
-  try { localStorage.setItem('elp_pilot_accent', S.accent); } catch (e) {}
   prefetchAudio();
 }
 function radioShowResume() {
@@ -1390,12 +1377,6 @@ function bindPressFeedback() {
 
 /* ---------- 启动 ---------- */
 async function boot() {
-  try {
-    const saved = localStorage.getItem('elp_pilot_accent');
-    if (saved === 'us' || saved === 'gb') S.accent = saved;
-  } catch (e) {}
-  $('#accentBtn').textContent = S.accent === 'us' ? '美音' : '英音';
-
   bindPressFeedback();
   bindEvents();
   radioBind();

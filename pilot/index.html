@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#f4f5f7">
 <title>听说试点 · 第四阶段第54部分</title>
-<link rel="stylesheet" href="pilot.css?v=21">
+<link rel="stylesheet" href="pilot.css?v=22">
 <script>
 /* 注册试点页自己的 SW（更具体的作用域会接管 /pilot/ 下的请求，避免被主站 SW 缓存旧文件） */
 if ('serviceWorker' in navigator) {
@@ -18,10 +18,9 @@ if ('serviceWorker' in navigator) {
 <header class="top">
   <div class="titles">
     <div class="t1">听说试点</div>
-    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v21</span></div>
+    <div class="t2">第四阶段 · 第54部分 · 了解城市地标 <span style="opacity:.55">v22</span></div>
   </div>
   <div class="top-right">
-    <button id="accentBtn" class="mini">美音</button>
     <button id="dictBtn" class="mini">听写</button>
     <button id="radioBtn" class="mini">随身听</button>
     <button id="recordsBtn" class="mini">记录</button>
@@ -41,6 +40,7 @@ if ('serviceWorker' in navigator) {
 
     <div class="hint-row">
       <button id="slowBtn" class="hint">慢速</button>
+      <button id="ipaBtn" class="hint">音标</button>
       <button id="chunkBtn" class="hint">分段</button>
       <button id="sceneBtn" class="hint">场景</button>
       <button id="kwBtn" class="hint">关键词</button>
@@ -270,8 +270,8 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="radio-logic.js?v=21"></script>
-<script src="dictation-logic.js?v=21"></script>
-<script src="pilot.js?v=21"></script>
+<script src="radio-logic.js?v=22"></script>
+<script src="dictation-logic.js?v=22"></script>
+<script src="pilot.js?v=22"></script>
 </body>
 </html>
