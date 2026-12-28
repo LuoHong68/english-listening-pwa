@@ -97,6 +97,7 @@
       retest: r.retest || null,
       speak: r.speak || null,
       plays: Number(r.plays) || 0,
+      difficulty: (r.difficulty === 'easy' || r.difficulty === 'normal' || r.difficulty === 'hard') ? r.difficulty : null,
       updatedAt: r.updatedAt || new Date().toISOString(),
       migratedFrom: r.migratedFrom || undefined
     };
