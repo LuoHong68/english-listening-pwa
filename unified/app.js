@@ -2,7 +2,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
-const APP_VERSION = 'm1-2.0';
+const APP_VERSION = 'm1-3.0';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 
 /* ---------- 持久化：IndexedDB（独立于旧应用），失败退回 localStorage ---------- */
@@ -117,7 +117,8 @@ function moduleLabel(it) {
 }
 function resourceFor(resId) { return (S.resources && S.resources.resources && S.resources.resources[resId]) || null; }
 function resFile(resId) { const r = resourceFor(resId); return r ? r.file : ''; }
-function itemAudioFile(it, lang) { return resFile(lang === 'zh' ? it.zhResId : it.audioResId); }
+function itemAudioResId(it, lang) { return it ? (lang === 'zh' ? it.zhResId : it.audioResId) : null; }
+function itemAudioFile(it, lang) { return resFile(itemAudioResId(it, lang)); }
 function itemDuration(it) { const r = resourceFor(it.audioResId); return r ? r.duration : 0; }
 function getRecord(id) { return RECORDS_MAP[id] || MEM[id] || null; }
 function difficultyOf(id) { const r = getRecord(id); return (r && (r.difficulty === 'easy' || r.difficulty === 'normal' || r.difficulty === 'hard')) ? r.difficulty : null; }
@@ -246,7 +247,6 @@ function applyUiToScreen() {
 }
 function setUiSize(v) { if (['normal','large','xlarge'].indexOf(v) < 0) return; S.ui.size = v; saveUiPrefs(); applyUiToScreen(); fitSpeedWord(); }
 function setUiTheme(v) { if (v !== 'light' && v !== 'dark') return; S.ui.theme = v; saveUiPrefs(); applyUiToScreen(); }
-
 /* ---------- 练习范围 / 难度筛选 / 位置 ---------- */
 function readPracticePos() { const v = readJsonLS(LS_POS, {}); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
 function savePracticePos(scopeId, id) { const p = readPracticePos(); p[scopeId] = id; writeJsonLS(LS_POS, p); }
@@ -401,7 +401,11 @@ function renderHome() {
   let idx = list.findIndex(x => x.id === targetId);
   const ctitle = $('#continueTitle'), csub = $('#continueSub'), cprog = $('#continueProgress');
   if (ctitle) ctitle.textContent = scopeIsSpeed(scopeId) ? '英语速练' : (scopeId === 'samples' ? '阶段 2/3 验收样本' : '英语精练');
-  if (csub) csub.textContent = idx >= 0 ? `${CoreLogic.scopeLabel(scopeId, S.stage.parts)} · 上次第 ${idx + 1} / ${list.length} 条` : `${CoreLogic.scopeLabel(scopeId, S.stage.parts)} · 尚未开始`;
+  const curIt = idx >= 0 ? list[idx] : null;
+  const scopeShow = curIt && (scopeId === 'moduleA' || scopeId === 'moduleB')
+    ? `第一阶段 · 第${curIt.part}部分 · ${curIt.partTitle || ''}`
+    : CoreLogic.scopeLabel(scopeId, S.stage.parts);
+  if (csub) csub.textContent = idx >= 0 ? `${scopeShow} · 上次第 ${idx + 1} / ${list.length} 条` : `${scopeShow} · 尚未开始`;
   if (cprog) cprog.style.width = idx >= 0 && list.length ? `${((idx + 1) / list.length * 100).toFixed(1)}%` : '0%';
   updateOfflineHomeUI();
 }
@@ -415,16 +419,34 @@ function partOfflineInfo(part) {
   if (p.complete) return { text: '已下载', cls: 'ok', complete: true };
   return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false };
 }
+let partsQuery = '';
+function lastPracticePartNo() {
+  const last = readLastScope(); const pos = readPracticePos();
+  const scopeId = last && last.scopeId;
+  if (scopeId && S.scopes[scopeId]) {
+    const id = (last && last.id) || pos[scopeId];
+    const it = S.scopes[scopeId].find(x => x.id === id);
+    if (it) return it.part;
+  }
+  const it2 = (S.scopes.moduleB || []).find(x => x.id === pos.moduleB) || (S.scopes.moduleA || []).find(x => x.id === pos.moduleA);
+  return it2 ? it2.part : null;
+}
 function renderPartsList() {
   const el = $('#partsList'); if (!el || !S.stage) return;
   const pc = $('#partsCount'); if (pc) pc.textContent = `共 ${S.stage.stats.total} 条`;
   const note = $('#partsOfflineNote'); if (note) note.textContent = offlineHomeSummaryText();
-  el.innerHTML = S.stage.parts.map(p => {
+  const q = String(partsQuery || '').trim().toLowerCase();
+  const m = /^(?:1-)?(\d+)$/.exec(q);
+  const filterNo = m ? Number(m[1]) : null;
+  const lastPart = lastPracticePartNo();
+  const parts = S.stage.parts.filter(p => !q || p.title.toLowerCase().includes(q) || String(p.part) === q || (filterNo !== null && p.part === filterNo));
+  if (!parts.length) { el.innerHTML = '<div class="note" style="padding:16px">没有匹配的部分；试试课程主题或编号，如 6。</div>'; return; }
+  el.innerHTML = parts.map(p => {
     const off = partOfflineInfo(p.part);
     const job = offlineJobForPart(p.part);
-    return `<div class="part-card" data-part="${p.part}">
+    return `<div class="part-card${p.part === lastPart ? ' focus' : ''}" data-part="${p.part}">
       <div class="part-head">
-        <button class="part-title" data-act="catalog" data-part="${p.part}">第${p.part}部分 · ${escapeHtml(p.title)}</button>
+        <button class="part-title" data-act="catalog" data-part="${p.part}">第${p.part}部分 · ${escapeHtml(p.title)}${p.part === lastPart ? ' <span class="part-badge ok" style="margin-left:6px">上次学习</span>' : ''}</button>
         <span class="part-badge ${off.cls}" data-part-badge="${p.part}">${escapeHtml(off.text)}</span>
       </div>
       <div class="part-counts">共 ${p.total} 条 · 速练 ${p.aOnly} 条 · 精练 ${p.bOnly} 条</div>
@@ -444,12 +466,25 @@ function bindPartsEvents() {
     if (act === 'catalog') openCatalog(part);
     else if (act === 'practice-A') { S.backTarget = null; openPractice('part-' + part + '-A'); }
     else if (act === 'practice-B') { S.backTarget = null; openPractice('part-' + part + '-B'); }
-    else if (act === 'radio') openRadio('part-' + part);
+    else if (act === 'radio') openRadio('part-' + part, { explicitPart: true });
     else if (act === 'dl-part') enqueuePart(part);
     else if (act === 'del-part') await deletePart(part);
   });
   const dq = $('#downloadStageQuickBtn');
   if (dq) dq.addEventListener('click', () => enqueueAll());
+  const ps = $('#partsSearch');
+  if (ps) ps.addEventListener('input', e => { partsQuery = e.target.value || ''; renderPartsList(); });
+  const lb = $('#partsLocateBtn');
+  if (lb) lb.addEventListener('click', () => {
+    const n = lastPracticePartNo();
+    if (!n) { toast('还没有上次学习位置'); return; }
+    partsQuery = ''; if (ps) ps.value = ''; renderPartsList();
+    const target = $(`#partsList .part-card[data-part="${n}"]`);
+    if (target && target.scrollIntoView) target.scrollIntoView({ block: 'center' });
+    toast(`已定位到上次学习的第${n}部分`);
+  });
+  const jb = $('#partsJumpBtn');
+  if (jb) jb.addEventListener('click', () => { partsQuery = ''; if (ps) ps.value = ''; renderPartsList(); window.scrollTo(0, 0); const m = $('.app-main'); if (m) m.scrollTop = 0; });
 }
 
 /* ---------- 课程目录 ---------- */
@@ -483,7 +518,7 @@ function renderCatalog() {
         <span>${it.id}</span><span>${escapeHtml(RAW_TYPE[it.rawType] || it.rawType)}</span><span>${it.wc} 词</span><span>${itemDuration(it).toFixed(2)}s</span>
       </div>
       <div class="cat-btns">
-        <button class="btn" data-act="play" data-res="${escapeHtml(it.audioResId)}">▶ 听美音</button>
+        <button class="btn" data-act="play" data-res="${escapeHtml(englishResIdFor(it))}">▶ 听美音</button>
         <button class="btn" data-act="train" data-id="${escapeHtml(it.id)}">练这句</button>
       </div>
     </div>`;
@@ -503,7 +538,7 @@ function bindCatalogEvents() {
   });
   $('#catalogPracticeA').addEventListener('click', () => { if (S.catalogPart) { S.backTarget = { view: 'catalog', part: S.catalogPart }; openPractice('part-' + S.catalogPart + '-A'); } });
   $('#catalogPracticeB').addEventListener('click', () => { if (S.catalogPart) { S.backTarget = { view: 'catalog', part: S.catalogPart }; openPractice('part-' + S.catalogPart + '-B'); } });
-  $('#catalogRadio').addEventListener('click', () => { if (S.catalogPart) openRadio('part-' + S.catalogPart); });
+  $('#catalogRadio').addEventListener('click', () => { if (S.catalogPart) openRadio('part-' + S.catalogPart, { explicitPart: true }); });
   $('#catalogOffline').addEventListener('click', () => openOffline());
   $('#catalogBackParts').addEventListener('click', openParts);
   $('#catalogList').addEventListener('click', e => {
@@ -664,7 +699,12 @@ function renderItem(opts) {
   const total = S.practice.items.length, idx = S.practice.idx;
   $('#idxText').textContent = `${idx + 1} / ${total}`;
   const sl = $('#practiceScopeLabel');
-  if (sl) sl.textContent = CoreLogic.scopeLabel(S.practice.scopeId, S.stage.parts) + (S.practice.diffFilter !== 'all' ? ` · ${S.practice.diffFilter === 'none' ? '未分级' : DIFF_LABEL[S.practice.diffFilter]}` : '') + (S.practice.isSpeed ? ` · ${S.practice.direction === 'zh2en' ? '听中想英' : '听英想中'}` : '');
+  if (sl) {
+    const baseLabel = (S.practice.scopeId === 'moduleA' || S.practice.scopeId === 'moduleB')
+      ? `第一阶段 · 第${item.part}部分 · ${item.partTitle || ''}`
+      : CoreLogic.scopeLabel(S.practice.scopeId, S.stage.parts);
+    sl.textContent = baseLabel + (S.practice.diffFilter !== 'all' ? ` · ${S.practice.diffFilter === 'none' ? '未分级' : DIFF_LABEL[S.practice.diffFilter]}` : '') + (S.practice.isSpeed ? ` · ${S.practice.direction === 'zh2en' ? '听中想英' : '听英想中'}` : '');
+  }
   const pf = $('#practiceProgress'); if (pf) pf.style.width = `${total ? ((idx + 1) / total * 100).toFixed(1) : 0}%`;
   const view = $('#viewPractice'); if (view) { view.classList.toggle('speed-mode', S.practice.isSpeed); view.classList.toggle('intensive-mode', !S.practice.isSpeed); }
   $('#prevBtn').disabled = idx === 0; $('#nextBtn').disabled = idx === total - 1;
@@ -823,11 +863,64 @@ function bindPracticeEvents() {
     if (S.practice.isSpeed) { cur.visibleHints = initialVisibleHints(S.practice.items[S.practice.idx]); cur.hints = cur.visibleHints.slice(); renderItem(); }
     toast(S.practice.direction === 'zh2en' ? '听中想英：切句先播中文，需要时点「英文」核对' : '听英想中：切句播英文，点「中文」核对');
   });
+  $('#practiceCourseTrigger').addEventListener('click', openCourseSwitcher);
+  $('#closeCourseSwitcher').addEventListener('click', () => { $('#courseSwitcher').hidden = true; });
+  $('#courseSwitcher').addEventListener('click', e => { if (e.target.id === 'courseSwitcher') $('#courseSwitcher').hidden = true; });
+  $('#switcherList').addEventListener('click', e => {
+    const b = e.target.closest('[data-swpart]'); if (!b) return;
+    switchPracticeToPart(Number(b.dataset.swpart));
+  });
   document.addEventListener('click', e => {
     const sz = e.target.closest('[data-uisize]'); if (sz) { setUiSize(sz.dataset.uisize); return; }
     const th = e.target.closest('[data-uitheme]'); if (th) { setUiTheme(th.dataset.uitheme); return; }
   });
   window.addEventListener('resize', () => { fitSpeedWord(); });
+}
+function openCourseSwitcher() {
+  if (!S.practice.items.length) return;
+  const it = S.practice.items[S.practice.idx];
+  const isPartScope = /^part-\d+/.test(S.practice.scopeId || '');
+  const note = $('#switcherScopeNote');
+  if (note) note.textContent = (isPartScope ? '仅本部分范围' : '整阶段连续范围') + `（${S.practice.isSpeed ? '英语速练' : '英语精练'}）· 切换保持当前模式` + (isPartScope ? '与仅本部分范围' : '，不缩小整阶段范围');
+  const parts = (S.stage ? S.stage.parts : []).slice().sort((a, b) => a.part - b.part);
+  const mode = S.practice.isSpeed ? 'A' : 'B';
+  const saved = readPracticePos();
+  $('#switcherList').innerHTML = parts.map(p => {
+    const cur = it && p.part === it.part;
+    const scopeKey = 'part-' + p.part + '-' + mode;
+    const items = S.scopes[scopeKey] || [];
+    const posId = saved[scopeKey];
+    const pi = posId ? items.findIndex(x => x.id === posId) : -1;
+    const cnt = S.practice.isSpeed ? p.aOnly : p.bOnly;
+    return `<button class="switcher-row ${cur ? 'on' : ''}" data-swpart="${p.part}" ${cnt ? '' : 'disabled'}>
+      <span class="sw-no">${String(p.part).padStart(2, '0')}</span>
+      <span class="sw-body"><span class="sw-title">${escapeHtml(p.title)}</span><span class="sw-sub">${S.practice.isSpeed ? '速练' : '精练'} ${cnt} 条${pi >= 0 ? ` · 上次第 ${pi + 1} 条` : ''}</span></span>
+      <span class="sw-arrow">${cur ? '✓' : '›'}</span></button>`;
+  }).join('');
+  closeAllPanels(); $('#courseSwitcher').hidden = false;
+}
+function switchPracticeToPart(partNo) {
+  const isSpeed = S.practice.isSpeed;
+  const mode = isSpeed ? 'A' : 'B';
+  const curScope = S.practice.scopeId || '';
+  const isPartScope = /^part-\d+/.test(curScope);
+  const items = S.practice.items;
+  const pos = readPracticePos();
+  let targetScope = curScope, startId = null;
+  const partKey = 'part-' + partNo + '-' + mode;
+  if (isPartScope) {
+    targetScope = partKey;
+    const list = S.scopes[targetScope] || [];
+    if (!list.length) { toast('该部分暂无此类型内容'); return; }
+    startId = pos[targetScope] || (list[0] && list[0].id);
+  } else {
+    const savedId = pos[partKey];
+    if (savedId && items.some(x => x.id === savedId)) startId = savedId;
+    else { const first = items.find(x => x.part === partNo); if (!first) { toast('当前范围该部分没有可用内容'); return; } startId = first.id; }
+  }
+  $('#courseSwitcher').hidden = true;
+  openPractice(targetScope, startId);
+  toast(`已切换到第${partNo}部分（仍为${isSpeed ? '英语速练' : '英语精练'}）`);
 }
 function openPracticeSettings() { renderSettingsUI(); $('#practiceSettingsPanel').hidden = false; }
 function renderSettingsUI() {
@@ -943,21 +1036,48 @@ function bindRecordEvents() {
   });
 }
 
-/* ---------- 随身听（仅美音，四模式；难度筛选；设置面板；沉浸模式） ---------- */
+/* ---------- 随身听 V3（顺序/单句/本部分循环；每部分先速练词/短语后精练句；全局独立断点） ---------- */
 const radioAudio = new Audio();
 preservePitch(radioAudio);
-const R = {
-  playing: false, scopeId: 'stage1', diffFilter: 'all', items: [], idx: 0, mode: 'en_pause_en', pause: 0, rate: 1,
-  enTimes: 2, enPauseTimes: 1, loop: true, unit: 'seq', groupRounds: 1, afterGroup: 'next',
-  groupStart: 0, round: 1, sessionActive: false, token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null,
-  showEn: true, showZh: true, immersive: false,
-};
-const RADIO_MODE_NAMES = { pure_en: '纯英文', en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
 const RADIO_RATES = [0.7, 0.8, 0.9, 1, 1.1, 1.2];
-const DIFF_FILTER_LABEL = { all: '全部', none: '未分级', easy: '简单', normal: '一般', hard: '困难' };
+const RADIO_PAUSES = [0, 0.5, 1, 2, 3, 4];
+const RADIO_MODE_NAMES = { pure_en: '纯英文', en_pause_en: '英停英', en_zh_en: '英中英', zh_pause_en: '中停英' };
+const RADIO_METHOD_NAMES = { sequential: '顺序播放', single: '单句循环', part_loop: '本部分循环' };
+const RADIO_DIFF_LABEL = { all: '全部', none: '未分级', easy: '简单', normal: '一般', hard: '困难' };
+const R = {
+  scopeId: 'stage1', diffFilter: 'all', allItems: [], items: [], idx: 0,
+  playing: false, status: 'idle', sessionStarted: false, showResume: false, emptyPrompt: false,
+  method: 'sequential', mode: 'en_pause_en', rate: 1, pause: 0, enTimes: 2, enPauseTimes: 2,
+  showEn: true, showZh: true, immersive: false,
+  token: 0, timer: null, resolveWait: null, resolvePlay: null, wake: null,
+};
 function readRadioStates() { const v = readJsonLS(LS_RADIO_STATES, {}); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
 function writeRadioStates(m) { writeJsonLS(LS_RADIO_STATES, m); }
-function radioStateKey() { return `${R.scopeId}|${R.diffFilter}`; }
+function radioOrderedPartItems(partNo) {
+  const list = (S.stage ? S.stage.items : []).filter(it => it.part === partNo)
+    .slice().sort((a, b) => ((a.order || 0) - (b.order || 0)) || String(a.id).localeCompare(String(b.id)));
+  const a = list.filter(it => it.module === 'A' || it.module === 'AB');
+  const b = list.filter(it => it.module === 'B' || it.module === 'AB');
+  return a.concat(b);
+}
+function buildRadioBaseItems(scopeId) {
+  if (!S.stage) return [];
+  if (scopeId === 'stage1') {
+    const out = [];
+    (S.stage.parts || []).slice().sort((a, b) => (a.part - b.part)).forEach(p => { radioOrderedPartItems(p.part).forEach(it => out.push(it)); });
+    return out;
+  }
+  if (/^part-(\d+)$/.test(scopeId)) return radioOrderedPartItems(Number(scopeId.split('-')[1]));
+  return (S.scopes[scopeId] || []).slice();
+}
+function radioMatches(it) {
+  if (!it) return false;
+  if (R.diffFilter === 'all') return true;
+  const d = difficultyOf(it.id);
+  if (R.diffFilter === 'none') return !d;
+  return d === R.diffFilter;
+}
+function radioCurrentItem() { return R.items[R.idx] || null; }
 function radioScopeIds() {
   const out = ['stage1', 'moduleA', 'moduleB'];
   (S.stage ? S.stage.parts : []).forEach(p => out.push('part-' + p.part));
@@ -972,10 +1092,134 @@ function radioPopulateScopes() {
     return `<option value="${id}">${escapeHtml(label)}</option>`;
   }).join('');
 }
-function radioState() {
-  return { unit: R.unit, idx: R.idx, round: R.round, groupStart: R.groupStart, groupRounds: R.groupRounds, afterGroup: R.afterGroup, loop: R.loop, sessionActive: R.sessionActive };
+function radioApplyPrefs(p) {
+  const q = p || {};
+  if (RADIO_METHOD_NAMES[q.method]) R.method = q.method;
+  if (RADIO_MODE_NAMES[q.mode]) R.mode = q.mode;
+  if (RADIO_RATES.indexOf(Number(q.rate)) >= 0) R.rate = Number(q.rate);
+  if (RADIO_PAUSES.indexOf(Number(q.pause)) >= 0) R.pause = Number(q.pause);
+  if ([1, 2].indexOf(Number(q.enTimes)) >= 0) R.enTimes = Number(q.enTimes);
+  if ([1, 2, 3].indexOf(Number(q.enPauseTimes)) >= 0) R.enPauseTimes = Number(q.enPauseTimes);
+  if (typeof q.showEn === 'boolean') R.showEn = q.showEn;
+  if (typeof q.showZh === 'boolean') R.showZh = q.showZh;
+  if (['all','none','easy','normal','hard'].indexOf(q.diffFilter) >= 0 && !q._fromState) R.diffFilter = q.diffFilter;
 }
-function radioGroupAt(i) { return RadioLogic.groupAt(R.items.length, R.unit, R.groupStart, i); }
+function radioLoadPrefs() {
+  const v3 = readJsonLS(LS_RADIO_PREFS, null);
+  if (v3 && v3.v === 3) { radioApplyPrefs(v3); return; }
+  if (v3 && typeof v3 === 'object') {
+    // 迁移旧 2.0 偏好：丢弃 5 句分组字段
+    const method = v3.unit === 'one' ? 'single' : (v3.unit === 'five' ? 'part_loop' : 'sequential');
+    radioApplyPrefs({
+      method, mode: v3.mode, rate: v3.rate, pause: v3.pause, enTimes: v3.enTimes, enPauseTimes: v3.enPauseTimes,
+      showEn: v3.showEn, showZh: v3.showZh, diffFilter: v3.diffFilter,
+    });
+  }
+}
+function radioSavePrefs() {
+  writeJsonLS(LS_RADIO_PREFS, {
+    v: 3, method: R.method, mode: R.mode, rate: R.rate, pause: R.pause, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes,
+    showEn: R.showEn, showZh: R.showZh, diffFilter: R.diffFilter,
+  });
+}
+function currentRadioSavedState() {
+  const all = readRadioStates();
+  if (all.__v3_global__ && all.__v3_global__.v === 3) return all.__v3_global__;
+  // 从旧 2.0 每范围断点中取最近更新的一条迁移为全局断点（只读旧数据）
+  let best = null;
+  Object.keys(all).forEach(k => {
+    if (k === '__v3_global__') return;
+    const s = all[k]; if (!s || !s.id) return;
+    if (!best || String(s.updatedAt || '') > String(best.updatedAt || '')) best = s;
+  });
+  if (!best) return null;
+  const unit = best.unit || 'seq';
+  return {
+    v: 3, scopeId: best.scopeId || 'stage1', diffFilter: best.diffFilter || 'all', itemId: best.id,
+    method: unit === 'one' ? 'single' : (unit === 'five' ? 'part_loop' : 'sequential'),
+    mode: best.mode || 'en_pause_en', rate: best.rate || 1, pause: best.pause || 0,
+    enTimes: best.enTimes || 2, enPauseTimes: best.enPauseTimes || 2,
+    showEn: best.showEn !== false, showZh: best.showZh !== false,
+    status: best.status === 'playing' ? 'paused' : (best.status || 'paused'), updatedAt: best.updatedAt || '',
+  };
+}
+function radioSaveGlobal(status) {
+  const it = radioCurrentItem();
+  if (!it || !R.sessionStarted) return;
+  const all = readRadioStates();
+  all.__v3_global__ = {
+    v: 3, scopeId: R.scopeId, diffFilter: R.diffFilter, itemId: it.id, method: R.method, mode: R.mode,
+    rate: R.rate, pause: R.pause, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes,
+    showEn: R.showEn, showZh: R.showZh, status: status || R.status || 'paused', updatedAt: new Date().toISOString(),
+  };
+  writeRadioStates(all);
+}
+function radioPartItemsForCurrent() {
+  const cur = radioCurrentItem(); if (!cur) return [];
+  const idxs = [];
+  R.items.forEach((it, i) => { if (it.stageId === cur.stageId && it.part === cur.part) idxs.push(i); });
+  return idxs;
+}
+function radioNormalizeAfterFilter(preferPartOf) {
+  const cur = radioCurrentItem();
+  const preferItem = cur || preferPartOf || null;
+  const curAllIdx = preferItem ? R.allItems.findIndex(x => x.id === preferItem.id) : -1;
+  R.items = R.allItems.filter(radioMatches);
+  R.emptyPrompt = false;
+  if (!R.items.length) { R.idx = 0; R.emptyPrompt = true; return false; }
+  if (R.method === 'part_loop' && preferItem) {
+    const inPart = R.items.filter(x => x.stageId === preferItem.stageId && x.part === preferItem.part);
+    if (!inPart.length) { R.idx = 0; R.emptyPrompt = true; return false; }
+    const same = R.items.findIndex(x => x.id === preferItem.id);
+    if (same >= 0) { R.idx = same; return true; }
+    R.idx = R.items.findIndex(x => x.id === inPart[0].id);
+    return true;
+  }
+  let pickId = null;
+  if (curAllIdx >= 0) {
+    for (let k = curAllIdx; k < R.allItems.length; k++) { if (radioMatches(R.allItems[k])) { pickId = R.allItems[k].id; break; } }
+    if (!pickId) {
+      for (let k = curAllIdx - 1; k >= 0; k--) { if (radioMatches(R.allItems[k])) { pickId = R.allItems[k].id; break; } }
+    }
+  }
+  if (!pickId) pickId = R.items[0].id;
+  R.idx = Math.max(0, R.items.findIndex(x => x.id === pickId));
+  return true;
+}
+function loadRadioScope(scopeId, diffFilter, opts) {
+  opts = opts || {};
+  if (!scopeId || !S.scopes[scopeId]) scopeId = 'stage1';
+  if (opts.diffFilter !== undefined) R.diffFilter = opts.diffFilter;
+  else if (diffFilter !== undefined) R.diffFilter = diffFilter;
+  R.scopeId = scopeId;
+  R.allItems = buildRadioBaseItems(scopeId);
+  R.items = R.allItems.filter(radioMatches);
+  R.emptyPrompt = false; R.showResume = false;
+  const targetId = opts.itemId || null;
+  if (!R.items.length) {
+    R.idx = 0; R.emptyPrompt = true;
+  } else if (targetId) {
+    const found = R.items.findIndex(x => x.id === targetId);
+    if (found >= 0) R.idx = found;
+    else {
+      const allIdx = R.allItems.findIndex(x => x.id === targetId);
+      let pick = null;
+      for (let k = Math.max(0, allIdx); k < R.allItems.length; k++) { if (radioMatches(R.allItems[k])) { pick = R.allItems[k].id; break; } }
+      R.idx = pick ? Math.max(0, R.items.findIndex(x => x.id === pick)) : 0;
+      if (R.method === 'part_loop' && allIdx >= 0) {
+        const base = R.allItems[allIdx];
+        const inPart = R.items.filter(x => x.stageId === base.stageId && x.part === base.part);
+        if (!inPart.length) { R.emptyPrompt = true; R.idx = 0; }
+        else R.idx = R.items.findIndex(x => x.id === inPart[0].id);
+      }
+    }
+  } else {
+    R.idx = 0;
+  }
+  if (R.method === 'part_loop' && R.items.length && !R.emptyPrompt) {
+    // 若当前起点属于某部分则保留；无需特殊处理
+  }
+}
 function radioStop() {
   R.playing = false; R.token++;
   try { radioAudio.pause(); radioAudio.onended = null; radioAudio.currentTime = 0; } catch (e) {}
@@ -996,346 +1240,389 @@ function radioPlaySrc(src) {
       try { radioAudio.load(); } catch (e) {}
     } else { radioAudio.dataset.src = real; radioAudio.src = real; }
     radioAudio.playbackRate = R.rate;
-    radioAudio.onended = () => { R.resolvePlay = null; res(); };
-    radioAudio.onerror = () => { R.resolvePlay = null; res(); };
-    const p = radioAudio.play();
-    if (p && p.catch) p.catch(() => { R.resolvePlay = null; res(); });
+    radioAudio.onended = () => { const f = R.resolvePlay; R.resolvePlay = null; if (f) f(); };
+    radioAudio.onerror = () => { const f = R.resolvePlay; R.resolvePlay = null; if (f) f(); };
+    const p = radioAudio.play(); if (p && p.catch) p.catch(() => { const f = R.resolvePlay; R.resolvePlay = null; if (f) f(); });
   });
 }
-function radioWait(ms) { return new Promise(res => { R.resolveWait = res; R.timer = setTimeout(() => { R.resolveWait = null; res(); }, ms); }); }
-function radioRateText() { return Number(R.rate).toFixed(2).replace(/0$/, '') + '×'; }
-function radioSyncUI() {
-  const set = (sel, val) => { const el = $(sel); if (el) el.value = val; };
-  set('#radioScope', R.scopeId);
-  set('#radioDiffFilter', R.diffFilter);
-  set('#radioPause', String(R.pause));
-  set('#radioRate', String(R.rate));
-  set('#radioEnTimes', String(R.enTimes));
-  set('#radioEnPauseTimes', String(R.enPauseTimes));
-  const lp = $('#radioLoop'); if (lp) lp.checked = R.loop;
-  $$('#radioModes .state').forEach(b => b.classList.toggle('on', b.dataset.rm === R.mode));
-  $$('#radioUnits .state').forEach(b => b.classList.toggle('on', b.dataset.unit === R.unit));
-  const rv = R.groupRounds === Infinity ? 'inf' : String(R.groupRounds);
-  $$('#radioRounds .state').forEach(b => b.classList.toggle('on', b.dataset.rounds === rv));
-  $$('#radioAfter .state').forEach(b => b.classList.toggle('on', b.dataset.after === R.afterGroup));
-  const grouped = R.unit !== 'seq';
-  const inf = grouped && R.groupRounds === Infinity;
-  const epw = $('#radioEnPauseWrap'); if (epw) epw.hidden = R.mode !== 'en_pause_en';
-  const etw = $('#radioEnTimesWrap'); if (etw) etw.hidden = R.mode !== 'en_zh_en';
-  const gopt = $('#radioGroupOpts'); if (gopt) gopt.hidden = !grouped;
-  const lwrap = $('#radioLoopWrap'); if (lwrap) lwrap.hidden = inf || (grouped && R.afterGroup === 'stop');
-  const gjump = $('#radioGroupJumpRow'); if (gjump) gjump.hidden = !grouped;
-  const enT = $('#radioEnToggle'), zhT = $('#radioZhToggle');
-  if (enT) enT.classList.toggle('on', R.showEn);
-  if (zhT) zhT.classList.toggle('on', R.showZh);
-  const imb = $('#radioImmersiveBtn'); if (imb) imb.textContent = R.immersive ? '退出沉浸' : '开启';
+function radioWait(ms) {
+  if (!ms) return Promise.resolve();
+  return new Promise(res => { R.resolveWait = res; R.timer = setTimeout(() => { R.resolveWait = null; R.timer = null; res(); }, ms); });
 }
-function syncRadioDifficulty() {
-  const el = $('#radioDifficulty'); if (!el) return;
-  const it = R.items[R.idx]; if (!it) { el.innerHTML = ''; return; }
-  const d = difficultyOf(it.id);
-  const items = [['easy','简单'],['normal','一般'],['hard','困难']];
-  el.innerHTML = items.map(([k,label]) => `<button class="diff-btn ${k}${d === k ? ' active' : ''}" data-rdiff="${k}" title="再次点击恢复未分级"><i></i><span>${label}</span>${d === k ? '<svg class="diff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.3 4.3L19 6.8"/></svg>' : ''}</button>`).join('');
-}
-function radioRender() {
-  const it = R.items[R.idx];
-  radioSyncUI();
-  if (!it) {
-    $('#radioIdx').textContent = '0 / 0';
-    const meta = $('#radioMeta'); if (meta) meta.textContent = '当前筛选暂无课程';
-    $('#radioText').textContent = '暂无内容'; $('#radioZh').textContent = '';
-    const sl = $('#radioScopeLabel'); if (sl) sl.textContent = '随身听';
-    const pf = $('#radioProgressFill'); if (pf) pf.style.width = '0%';
-    syncRadioDifficulty();
-    setPlayButtonIcon($('#radioToggle'), !!R.playing);
-    return;
-  }
-  const modeLabel = R.mode === 'pure_en' ? '纯英文'
-    : (R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)` : (R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : (RADIO_MODE_NAMES[R.mode] || R.mode)));
-  const scopeLabel = R.scopeId === 'stage1' ? '整个第一阶段' : R.scopeId === 'moduleA' ? '英语速练 A' : R.scopeId === 'moduleB' ? '英语精练 B' : CoreLogic.scopeLabel(R.scopeId, S.stage.parts);
-  const sl = $('#radioScopeLabel');
-  if (sl) sl.textContent = `${scopeLabel}${R.diffFilter !== 'all' ? ' · ' + DIFF_FILTER_LABEL[R.diffFilter] : ''}`;
-  $('#radioIdx').textContent = `${R.idx + 1} / ${R.items.length}`;
-  const pf = $('#radioProgressFill'); if (pf) pf.style.width = `${((R.idx + 1) / R.items.length * 100).toFixed(1)}%`;
-  const meta = $('#radioMeta');
-  if (meta) {
-    let unitText;
-    if (R.unit === 'seq') unitText = R.loop ? '顺序循环' : '顺序播放';
-    else {
-      const g = radioGroupAt(R.idx);
-      const gName = R.unit === 'one' ? '单句一组' : `5句一组（第${g[0] + 1}–${g[1] + 1}句）`;
-      const rounds = R.groupRounds === Infinity ? '无限' : `${R.round}/${R.groupRounds}遍`;
-      const tail = R.groupRounds === Infinity ? '本组无限' : (R.afterGroup === 'stop' ? '本组后停止' : '自动下一组');
-      unitText = `${gName} · ${rounds} · ${tail}${R.loop && R.afterGroup === 'next' ? ' · 循环' : ''}`;
-    }
-    meta.textContent = `${modeLabel} · ${radioRateText()} · ${unitText}`;
-  }
-  $('#radioText').textContent = it.text;
-  $('#radioZh').textContent = it.zh || '';
-  $('#radioText').classList.toggle('hidden-text', !R.showEn);
-  $('#radioZh').classList.toggle('hidden-text', !R.showZh);
-  const im = $('#radioImmersiveMeta');
-  if (im) { im.hidden = !R.immersive; im.innerHTML = `<span>${R.idx + 1} / ${R.items.length}</span><span>${escapeHtml(modeLabel)} · ${radioRateText()}</span>`; }
-  syncRadioDifficulty();
-  warmAround(R.items, R.idx);
-  setPlayButtonIcon($('#radioToggle'), !!R.playing);
-}
-function finishRadio(status) { R.sessionActive = false; radioStop(); radioSaveState(status); radioRender(); }
-function radioAdvance() {
-  const res = RadioLogic.advance(radioState(), R.items.length);
-  R.idx = res.idx; R.round = res.round;
-  if (res.done) { finishRadio(res.done); return false; }
-  return true;
-}
+function radioTrainingMs() { return Math.max(0, Number(R.pause) || 0) * 1000; }
 async function radioLoop() {
   const token = R.token;
   while (R.playing && token === R.token) {
-    const it = R.items[R.idx]; if (!it) break;
-    radioRender(); radioSaveState('playing');
+    const it = radioCurrentItem();
+    if (!it) { radioFinishEnd(); return; }
+    R.status = 'playing'; radioRender(); radioSaveGlobal('playing');
     const en = itemAudioFile(it, 'en'), zh = itemAudioFile(it, 'zh');
-    const gap = R.pause === 0 ? 0 : 600;
+    const tp = radioTrainingMs();
     if (R.mode === 'pure_en') {
       await radioPlaySrc(en); if (token !== R.token) return;
-      await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else if (R.mode === 'en_pause_en') {
       const times = Math.max(1, R.enPauseTimes || 1);
       for (let k = 0; k < times; k++) {
         await radioPlaySrc(en); if (token !== R.token) return;
-        if (k < times - 1) { await radioWait(gap); if (token !== R.token) return; }
+        if (k < times - 1) { await radioWait(tp); if (token !== R.token) return; }
       }
-      await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else if (R.mode === 'en_zh_en') {
       await radioPlaySrc(en); if (token !== R.token) return;
-      await radioWait(gap); if (token !== R.token) return;
+      await radioWait(250); if (token !== R.token) return;
       await radioPlaySrc(zh); if (token !== R.token) return;
       if (R.enTimes >= 2) {
-        await radioWait(gap); if (token !== R.token) return;
+        await radioWait(250); if (token !== R.token) return;
         await radioPlaySrc(en); if (token !== R.token) return;
       }
-      await radioWait(R.pause * 1000); if (token !== R.token) return;
     } else {
       await radioPlaySrc(zh); if (token !== R.token) return;
-      await radioWait(R.pause * 1000); if (token !== R.token) return;
+      await radioWait(tp); if (token !== R.token) return;
       await radioPlaySrc(en); if (token !== R.token) return;
-      await radioWait(R.pause * 500); if (token !== R.token) return;
     }
     if (token !== R.token) return;
-    if (!radioAdvance()) return;
+    if (R.method === 'single') {
+      // 单句循环：继续重复当前句
+      continue;
+    }
+    const ni = radioNextIndex(1);
+    if (ni == null) { radioFinishEnd(); return; }
+    R.idx = ni;
   }
+}
+function radioNextIndex(dir) {
+  if (!R.items.length) return null;
+  if (R.method === 'part_loop') {
+    const idxs = radioPartItemsForCurrent();
+    if (!idxs.length) return null;
+    let pos = idxs.indexOf(R.idx); if (pos < 0) pos = 0;
+    return idxs[(pos + dir + idxs.length) % idxs.length];
+  }
+  if (R.method === 'single') {
+    const n = R.items.length;
+    return ((R.idx + dir) % n + n) % n;
+  }
+  const ni = R.idx + dir;
+  if (ni < 0 || ni >= R.items.length) return null;
+  return ni;
+}
+function finishRadio(status) { R.sessionStarted = false; radioStop(); radioSaveGlobal(status); radioRender(); }
+function radioFinishEnd() {
+  R.playing = false; R.status = 'ended'; radioStop();
+  radioSaveGlobal('ended'); radioRender();
+  toast('已播到最后一课');
 }
 function radioStart() {
   if (R.playing || !R.items.length) return;
+  if (R.emptyPrompt) { toast('当前部分没有符合筛选条件的内容'); return; }
   stopAudio();
+  R.showResume = false;
   const rb = $('#resumeBox'); if (rb) rb.hidden = true;
-  if (R.unit !== 'seq' && !R.sessionActive) { R.groupStart = R.idx; R.round = 1; }
-  R.sessionActive = true; R.playing = true; R.token++;
+  R.playing = true; R.status = 'playing'; R.sessionStarted = true; R.token++;
   setPlayButtonIcon($('#radioToggle'), true);
   if (navigator.wakeLock) { try { navigator.wakeLock.request('screen').then(w => { R.wake = w; }).catch(() => {}); } catch (e) {} }
+  radioSaveGlobal('playing');
+  radioRender();
   radioLoop();
 }
 function radioToggle() {
-  if (R.playing) { radioStop(); if (R.sessionActive) radioSaveState('paused'); }
+  if (R.playing) { radioStop(); R.status = 'paused'; if (R.sessionStarted) radioSaveGlobal('paused'); }
   else radioStart();
   radioRender();
 }
 function radioMoveSentence(d) {
-  const n = R.items.length; if (!n) return;
-  const res = RadioLogic.moveSentence(radioState(), n, d);
-  R.idx = res.idx; R.round = res.round;
-  if (res.groupStart !== undefined) R.groupStart = res.groupStart;
-  radioStop(); radioStart(); radioRender();
-}
-function radioJumpGroup(d) {
-  const n = R.items.length; if (!n || R.unit === 'seq') return;
-  const res = RadioLogic.jumpGroup(radioState(), n, d);
-  R.idx = res.idx; R.round = res.round;
-  if (res.groupStart !== undefined) R.groupStart = res.groupStart;
-  radioStop(); radioStart(); radioRender();
-}
-function radioSavePrefs() {
-  try {
-    localStorage.setItem(LS_RADIO_PREFS, JSON.stringify({
-      v: 2, mode: R.mode, unit: R.unit, groupRounds: R.groupRounds === Infinity ? 'inf' : R.groupRounds,
-      afterGroup: R.afterGroup, loop: R.loop, pause: R.pause, rate: R.rate, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes,
-      showEn: R.showEn, showZh: R.showZh, diffFilter: R.diffFilter,
-    }));
-  } catch (e) {}
-}
-function radioApplyPrefs(obj) {
-  const p = obj || {};
-  if ([0, 1, 2, 4].indexOf(Number(p.pause)) >= 0) R.pause = Number(p.pause);
-  if (RADIO_RATES.indexOf(Number(p.rate)) >= 0) R.rate = Number(p.rate);
-  if ([1, 2].indexOf(Number(p.enTimes)) >= 0) R.enTimes = Number(p.enTimes);
-  if ([1, 2, 3].indexOf(Number(p.enPauseTimes)) >= 0) R.enPauseTimes = Number(p.enPauseTimes);
-  if (typeof p.loop === 'boolean') R.loop = p.loop;
-  if (RADIO_MODE_NAMES[p.mode]) R.mode = p.mode;
-  if (['seq', 'one', 'five'].indexOf(p.unit) >= 0) R.unit = p.unit;
-  if (p.groupRounds === 'inf') R.groupRounds = Infinity;
-  else if ([1, 2, 3].indexOf(Number(p.groupRounds)) >= 0) R.groupRounds = Number(p.groupRounds);
-  if (p.afterGroup === 'next' || p.afterGroup === 'stop') R.afterGroup = p.afterGroup;
-  if (typeof p.showEn === 'boolean') R.showEn = p.showEn;
-  if (typeof p.showZh === 'boolean') R.showZh = p.showZh;
-  if (['all','none','easy','normal','hard'].indexOf(p.diffFilter) >= 0 && !p._fromState) R.diffFilter = p.diffFilter;
-}
-function radioLoadPrefs() { const p = readJsonLS(LS_RADIO_PREFS, null); if (p && typeof p === 'object') radioApplyPrefs(p); }
-function radioApplyState(s, opts) {
-  if (!s) return;
-  radioApplyPrefs(Object.assign({}, s, { _fromState: true }));
-  const n = Math.max(1, R.items.length || 1);
-  if (opts && opts.resetPosition) { R.idx = 0; R.groupStart = 0; R.round = 1; }
-  else {
-    R.idx = Math.max(0, Math.min(n - 1, Number(s.idx) || 0));
-    R.groupStart = (R.unit === 'seq') ? 0 : Math.max(0, Math.min(n - 1, Number(s.groupStart) || 0));
-    R.round = Math.max(1, Number(s.round) || 1);
-  }
-}
-function currentRadioSavedState() {
-  const all = readRadioStates();
-  const key = radioStateKey();
-  const s = all[key] || (R.diffFilter === 'all' ? all[R.scopeId] : null);
-  return (s && typeof s === 'object') ? s : null;
-}
-function radioSaveState(status) {
+  if (R.emptyPrompt) return;
   if (!R.items.length) return;
-  const i = Math.max(0, Math.min(R.items.length - 1, R.idx));
-  const it = R.items[i]; if (!it) return;
-  const all = readRadioStates();
-  all[radioStateKey()] = {
-    v: 2, scopeId: R.scopeId, diffFilter: R.diffFilter, status: status, idx: i, id: it.id, groupStart: R.groupStart, round: R.round,
-    unit: R.unit, groupRounds: R.groupRounds === Infinity ? 'inf' : R.groupRounds, afterGroup: R.afterGroup,
-    mode: R.mode, loop: R.loop, pause: R.pause, rate: R.rate, enTimes: R.enTimes, enPauseTimes: R.enPauseTimes,
-    showEn: R.showEn, showZh: R.showZh, updatedAt: new Date().toISOString(),
-  };
-  writeRadioStates(all);
+  const ni = radioNextIndex(d);
+  if (ni == null) return;
+  radioStop();
+  R.idx = ni;
+  R.showResume = false;
+  const rb = $('#resumeBox'); if (rb) rb.hidden = true;
+  radioStart();
+  radioRender();
 }
 function radioShowResume() {
   const box = $('#resumeBox'); if (!box) return;
   const s = currentRadioSavedState();
-  if (!s || R.playing || !R.items.length) { box.hidden = true; return; }
-  const txt = $('#resumeText'), cont = $('#resumeBtn'), fresh = $('#resumeFreshBtn');
-  const idx = Math.max(0, Math.min(R.items.length - 1, Number(s.idx) || 0));
-  const modeName = RADIO_MODE_NAMES[s.mode] || s.mode;
-  const roundInfo = s.unit === 'seq' ? '顺序播放' : `${s.unit === 'one' ? '单句一组' : '5句一组'} · 第 ${s.round}/${s.groupRounds === 'inf' ? '无限' : s.groupRounds} 遍`;
-  const pos = `第 ${idx + 1} 句（${roundInfo}）`;
-  if (s.status === 'group_done') { txt.textContent = `上次：本组已播放完成 · ${pos} · ${modeName}`; cont.hidden = false; cont.textContent = '↻ 重听本组'; }
-  else if (s.status === 'all_done') { txt.textContent = `上次：已全部播放完成 · ${pos} · ${modeName}`; cont.hidden = true; }
-  else { txt.textContent = `上次：${pos} · ${modeName}`; cont.hidden = false; cont.textContent = '▶ 继续上次'; }
-  fresh.textContent = s.status === 'all_done' ? '▶ 从头开始' : '从头开始';
+  if (!s || R.playing || R.showResume === false) { box.hidden = true; return; }
+  const base = buildRadioBaseItems(s.scopeId || 'stage1');
+  let total = base.length, idx = -1;
+  const target = base.findIndex(x => x.id === s.itemId);
+  if (target >= 0) {
+    if (s.diffFilter && s.diffFilter !== 'all') {
+      const filt = base.filter(x => { const d = difficultyOf(x.id); return s.diffFilter === 'none' ? !d : d === s.diffFilter; });
+      idx = filt.findIndex(x => x.id === s.itemId); total = filt.length;
+    } else idx = target;
+  }
+  const part = base[target >= 0 ? target : 0] ? base[target >= 0 ? target : 0].part : null;
+  const pTitle = part && S.stage ? ((S.stage.parts.find(p => p.part === part) || {}).title || '') : '';
+  const txt = $('#resumeText');
+  txt.textContent = `上次：${CoreLogic.scopeLabel(s.scopeId || 'stage1', S.stage.parts)}${part ? ' · 第' + part + '部分' + (pTitle ? ' · ' + pTitle : '') : ''} · 第 ${Math.max(1, idx + 1)} / ${Math.max(1, total)} 条 · ${RADIO_METHOD_NAMES[s.method] || '顺序播放'} · ${RADIO_MODE_NAMES[s.mode] || s.mode} · ${Number(s.rate || 1).toFixed(1)}×${s.status === 'ended' ? ' · 已播完最后一课' : ''}`;
+  const btn = $('#resumeBtn'); btn.hidden = false; btn.textContent = s.status === 'ended' ? '↻ 从头开始' : '▶ 继续上次';
   box.hidden = false;
 }
-function loadRadioScope(scopeId, diffFilter, fallbackAll) {
-  if (!scopeId || !S.scopes[scopeId]) scopeId = 'stage1';
-  let filter = diffFilter;
-  if (filter === undefined) {
-    const prefs = readJsonLS(LS_RADIO_PREFS, null);
-    filter = (prefs && ['all','none','easy','normal','hard'].indexOf(prefs.diffFilter) >= 0) ? prefs.diffFilter : 'all';
-  }
-  const items = getScopeItems(scopeId, filter || 'all');
-  if (!items.length) {
-    if (fallbackAll && filter && filter !== 'all') { toast('上次的难度筛选暂无课程，已切换到全部'); return loadRadioScope(scopeId, 'all', false); }
-    toast('该范围与难度暂无课程'); radioSyncUI(); return;
-  }
-  const wasPlaying = R.playing;
-  if (wasPlaying) radioStop();
-  const prevScope = R.scopeId, prevFilter = R.diffFilter;
-  R.scopeId = scopeId; R.diffFilter = filter || 'all';
-  R.items = items;
-  R.sessionActive = false; R.idx = 0; R.groupStart = 0; R.round = 1;
-  const prefs = readJsonLS(LS_RADIO_PREFS, null); if (prefs) radioApplyPrefs(Object.assign({}, prefs, { _fromState: true }));
-  const all = readRadioStates();
-  const saved = all[radioStateKey()] || (R.diffFilter === 'all' ? all[R.scopeId] : null);
-  if (saved) radioApplyState(saved, { resetPosition: false });
-  radioSavePrefs();
-  radioPopulateScopes();
-  radioSyncUI();
-  radioRender();
-  radioShowResume();
-  if (wasPlaying && R.items.length) radioStart();
+function renderRadioDifficulty() {
+  const el = $('#radioDifficulty'); if (!el) return;
+  const it = radioCurrentItem(); if (!it || R.emptyPrompt) { el.innerHTML = ''; return; }
+  const d = difficultyOf(it.id);
+  const items = [['easy','简单'],['normal','一般'],['hard','困难']];
+  el.innerHTML = items.map(([k,label]) => `<button class="diff-btn ${k}${d === k ? ' active' : ''}" data-rdiff="${k}" title="再次点击恢复未分级"><i></i><span>${label}</span>${d === k ? '<svg class="diff-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.3 4.3L19 6.8"/></svg>' : ''}</button>`).join('');
 }
-function openRadio(scopeId) {
-  if (!scopeId || !S.scopes[scopeId]) scopeId = 'stage1';
+function syncRadioDifficulty() { renderRadioDifficulty(); }
+function renderRadioSettings() {
+  const setSel = (sel, val) => { const el = $(sel); if (el) el.value = String(val); };
+  setSel('#radioScope', R.scopeId); setSel('#radioDiffFilter', R.diffFilter);
+  setSel('#radioRate', String(R.rate)); setSel('#radioPause', String(R.pause));
+  setSel('#radioEnTimes', String(R.enTimes)); setSel('#radioEnPauseTimes', String(R.enPauseTimes));
+  $$('#radioModes .state').forEach(b => b.classList.toggle('on', b.dataset.rm === R.mode));
+  $$('#radioMethods .state').forEach(b => b.classList.toggle('on', b.dataset.method === R.method));
+  const epw = $('#radioEnPauseWrap'); if (epw) epw.hidden = R.mode !== 'en_pause_en';
+  const etw = $('#radioEnTimesWrap'); if (etw) etw.hidden = R.mode !== 'en_zh_en';
+  const pr = $('#radioPauseRow'); if (pr) pr.hidden = R.mode === 'pure_en';
+  const mn = $('#radioMethodNote');
+  if (mn) mn.textContent = R.method === 'sequential' ? '顺序播放：每部分先速练词/短语、后精练句子；跨部分一直播到最后已收录阶段的最后一条后停止。' : R.method === 'part_loop' ? '本部分循环：只在当前部分内循环；无符合筛选内容时提示，不擅自跳其他部分。' : '单句循环：反复播放当前一句。';
+  const imb = $('#radioImmersiveBtn'); if (imb) imb.textContent = R.immersive ? '退出沉浸' : '开启';
+}
+function radioRender() {
+  const it = radioCurrentItem();
+  const total = R.items.length;
+  radioRenderImmersion();
+  $('#radioScopeLabel').textContent = it ? `${CoreLogic.scopeLabel(it.stageId === 'stage1' ? (R.scopeId.startsWith('part-') ? R.scopeId : 'stage1') : R.scopeId, S.stage.parts)} · 第${it.part}部分` : CoreLogic.scopeLabel(R.scopeId, S.stage ? S.stage.parts : []);
+  $('#radioIdx').textContent = R.emptyPrompt ? '0 / 0' : `${total ? R.idx + 1 : 0} / ${total}`;
+  const pf = $('#radioProgressFill'); if (pf) pf.style.width = `${total && !R.emptyPrompt ? ((R.idx + 1) / total * 100).toFixed(1) : 0}%`;
+  const eb = $('#radioEmptyBox'); if (eb) eb.hidden = !R.emptyPrompt;
+  if (R.emptyPrompt) {
+    $('#radioText').textContent = ''; $('#radioZh').textContent = '';
+    const et = $('#radioEmptyText'); if (et) et.textContent = R.method === 'part_loop' ? '当前部分没有符合筛选条件的内容' : '当前范围没有符合筛选条件的内容';
+  } else {
+    const title = it ? ((S.stage.parts.find(p => p.part === it.part) || {}).title || '') : '';
+    $('#radioText').textContent = it ? it.text : '';
+    $('#radioZh').textContent = it ? (it.zh || '') : '';
+    $('#radioText').classList.toggle('hidden-text', !R.showEn);
+    $('#radioZh').classList.toggle('hidden-text', !R.showZh);
+    if (it && title) $('#radioScopeLabel').textContent = `第${it.part}部分 · ${title}`;
+  }
+  const modeLabel = R.mode === 'pure_en' ? '纯英文'
+    : R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)` : R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : '中停英';
+  const meta = [RADIO_METHOD_NAMES[R.method] || R.method, modeLabel, `${Number(R.rate).toFixed(1)}×`, `英文 Emma`];
+  if (R.mode !== 'pure_en') meta.push(`训练停顿 ${R.pause}秒`);
+  if (R.diffFilter !== 'all') meta.push(`难度：${RADIO_DIFF_LABEL[R.diffFilter] || R.diffFilter}`);
+  if (R.status === 'ended') meta.push('已播到最后一课');
+  if (R.status === 'paused') meta.push('已暂停');
+  $('#radioMeta').textContent = meta.join(' · ');
+  const ml = $('#radioMethodLabel'); if (ml) ml.textContent = RADIO_METHOD_NAMES[R.method] || R.method;
+  const pl = $('#radioPlayModeLabel'); if (pl) pl.textContent = RADIO_MODE_NAMES[R.mode] || R.mode;
+  const enT = $('#radioEnToggle'), zhT = $('#radioZhToggle');
+  if (enT) enT.classList.toggle('on', R.showEn);
+  if (zhT) zhT.classList.toggle('on', R.showZh);
+  setPlayButtonIcon($('#radioToggle'), !!R.playing);
+  renderRadioDifficulty();
+  renderRadioSettings();
+  const rb = $('#resumeBox');
+  if (rb && R.playing) rb.hidden = true;
+  if (!R.playing && R.showResume) radioShowResume();
+  if (!R.playing && !R.showResume && rb) rb.hidden = true;
+  warmRadioNear();
+  if (viewIsRadio()) { /* noop */ }
+}
+function viewIsRadio() { return !$('#radioPanel').hidden; }
+function radioRenderImmersion() {
+  const panel = $('#radioPanel'); if (!panel) return;
+  panel.classList.toggle('immersive', !!R.immersive);
+  const im = $('#radioImmersiveMeta'); if (im) im.hidden = !R.immersive;
+  if (im && R.immersive) {
+    const it = radioCurrentItem();
+    im.innerHTML = `<span>${R.emptyPrompt ? '0 / 0' : `${R.idx + 1} / ${R.items.length}`}</span><span>${escapeHtml(RADIO_METHOD_NAMES[R.method] || '')} · ${escapeHtml(RADIO_MODE_NAMES[R.mode] || '')} · ${Number(R.rate).toFixed(1)}× · 英文 Emma</span>`;
+  }
+}
+function warmRadioNear() {
+  const it = radioCurrentItem(); if (!it) return;
+  [R.idx - 1, R.idx, R.idx + 1].forEach(k => { if (k >= 0 && k < R.items.length) { const x = R.items[k]; enqueueBlob(itemAudioFile(x, 'en')); enqueueBlob(itemAudioFile(x, 'zh')); } });
+}
+function radioApplyState(s, opts) {
+  opts = opts || {};
+  if (!s) return;
+  radioApplyPrefs(Object.assign({}, s, { _fromState: true }));
+  R.scopeId = s.scopeId && S.scopes[s.scopeId] ? s.scopeId : 'stage1';
+  R.diffFilter = ['all','none','easy','normal','hard'].indexOf(s.diffFilter) >= 0 ? s.diffFilter : 'all';
+  R.allItems = buildRadioBaseItems(R.scopeId);
+  R.items = R.allItems.filter(radioMatches);
+  let idx = s.itemId ? R.items.findIndex(x => x.id === s.itemId) : (Number(s.idx) || 0);
+  if (idx < 0) {
+    if (opts.resetPosition) idx = 0;
+    else {
+      const baseIdx = s.itemId ? R.allItems.findIndex(x => x.id === s.itemId) : -1;
+      let pick = null;
+      for (let k = Math.max(0, baseIdx); k < R.allItems.length; k++) { if (radioMatches(R.allItems[k])) { pick = R.allItems[k].id; break; } }
+      idx = pick ? R.items.findIndex(x => x.id === pick) : 0;
+    }
+  }
+  if (opts.resetPosition) idx = 0;
+  R.idx = Math.max(0, idx);
+  R.emptyPrompt = !R.items.length;
+  if (R.method === 'part_loop' && !R.emptyPrompt && s.itemId) {
+    const base = R.allItems.find(x => x.id === s.itemId);
+    if (base && !R.items.some(x => x.part === base.part && x.stageId === base.stageId)) { R.emptyPrompt = true; R.idx = 0; }
+  }
+}
+function radioSelectPart(scopeId) { loadRadioScope(scopeId, R.diffFilter, {}); radioRender(); }
+function openRadio(scopeId, opts) {
+  opts = opts || {};
+  scopeId = scopeId || 'stage1';
+  if (!S.scopes[scopeId]) scopeId = 'stage1';
   stopPreview(); stopAudio(); try { recAudio.pause(); } catch (e) {}
   if (recorder && recorder.state === 'recording') stopRec();
-  R.immersive = false;
+  R.immersive = false; R.playing = false; R.status = 'idle'; R.sessionStarted = false; R.showResume = false; R.emptyPrompt = false;
+  try { radioAudio.pause(); } catch (e) {}
+  radioStop();
   const rp = $('#radioPanel'); rp.classList.remove('immersive'); rp.hidden = false;
   $('#radioSettingsPanel').hidden = true;
-  loadRadioScope(scopeId, undefined, true);
-  document.getElementById('screen').dataset.page = 'radio';
+  const screen = $('#screen'); if (screen) screen.dataset.page = 'radio';
+  radioLoadPrefs();
+  const gs = currentRadioSavedState();
+  const allowResume = scopeId === 'stage1' && !opts.explicitPart && !opts.noResume;
+  if (allowResume && gs) {
+    radioApplyPrefs(Object.assign({}, gs, { _fromState: true }));
+    R.scopeId = gs.scopeId && S.scopes[gs.scopeId] ? gs.scopeId : 'stage1';
+    R.diffFilter = ['all','none','easy','normal','hard'].indexOf(gs.diffFilter) >= 0 ? gs.diffFilter : 'all';
+    R.allItems = buildRadioBaseItems(R.scopeId);
+    R.items = R.allItems.filter(radioMatches);
+    const idx = R.items.findIndex(x => x.id === gs.itemId);
+    if (idx >= 0) { R.idx = idx; R.emptyPrompt = false; }
+    else {
+      // 断点条目不在当前筛选（或数据变化）：保留筛选但定位到最近可用
+      let pick = -1;
+      const baseIdx = R.items.length ? 0 : -1;
+      if (R.method === 'part_loop') {
+        const base = R.allItems.find(x => x.id === gs.itemId);
+        const inPart = base ? R.items.filter(x => x.stageId === base.stageId && x.part === base.part) : [];
+        if (inPart.length) { R.idx = R.items.findIndex(x => x.id === inPart[0].id); } else { R.emptyPrompt = true; R.idx = 0; }
+      } else if (R.items.length) R.idx = 0; else R.emptyPrompt = true;
+    }
+    R.showResume = true;
+    R.idx = Math.max(0, Math.min(R.items.length - 1, R.idx || 0));
+    radioRender();
+    return;
+  }
+  R.showResume = false;
+  R.scopeId = scopeId; R.diffFilter = opts.diffFilter && ['all','none','easy','normal','hard'].indexOf(opts.diffFilter) >= 0 ? opts.diffFilter : R.diffFilter;
+  loadRadioScope(R.scopeId, R.diffFilter, { itemId: opts.itemId });
+  radioRender();
 }
 function closeRadio() {
   radioStop();
-  if (R.sessionActive) radioSaveState('paused');
+  if (R.sessionStarted && R.status !== 'ended') { R.status = 'paused'; radioSaveGlobal('paused'); }
   $('#radioSettingsPanel').hidden = true;
   $('#radioPanel').hidden = true;
   R.immersive = false; $('#radioPanel').classList.remove('immersive');
-  // 回到之前视图（practice/home）
-  if (S.view === 'practice') { $('#screen').dataset.page = 'practice'; renderItem(); }
-  else { $('#screen').dataset.page = S.view || 'home'; }
+  if (S.view === 'practice') { const screen = $('#screen'); if (screen) screen.dataset.page = 'practice'; renderItem(); }
+  else { const screen = $('#screen'); if (screen) screen.dataset.page = S.view || 'home'; }
 }
 function setRadioImmersive(v) {
   R.immersive = !!v;
-  $('#radioPanel').classList.toggle('immersive', R.immersive);
-  radioSyncUI(); radioRender();
-  if (R.immersive) $('#radioSettingsPanel').hidden = true;
+  $('#radioSettingsPanel').hidden = true;
+  radioRenderImmersion(); renderRadioSettings(); radioRender();
+}
+function radioResumeContinue() {
+  const gs = currentRadioSavedState(); if (!gs) return;
+  radioApplyState(gs, { resetPosition: gs.status === 'ended' });
+  R.showResume = false;
+  const rb = $('#resumeBox'); if (rb) rb.hidden = true;
+  R.sessionStarted = true;
+  radioStart();
+}
+function radioResumeFresh() {
+  const gs = currentRadioSavedState(); if (!gs) return;
+  radioApplyState(gs, { resetPosition: true });
+  R.showResume = false;
+  const rb = $('#resumeBox'); if (rb) rb.hidden = true;
+  R.sessionStarted = true;
+  radioStart();
+}
+function radioSettingsOpen() { renderRadioSettings(); $('#radioSettingsPanel').hidden = false; }
+function radioApplyMethod(method) {
+  if (!RADIO_METHOD_NAMES[method]) return;
+  R.method = method; radioSavePrefs();
+  if (!R.emptyPrompt) {
+    if (method === 'part_loop') {
+      const cur = radioCurrentItem();
+      if (cur) {
+        const inPart = R.items.filter(x => x.stageId === cur.stageId && x.part === cur.part);
+        if (!inPart.length) { R.emptyPrompt = true; radioStop(); }
+      }
+    }
+  }
+  if (R.sessionStarted && R.playing) radioSaveGlobal('playing');
+  radioRender();
+}
+function radioApplyFilter(v, fromChange) {
+  if (['all','none','easy','normal','hard'].indexOf(v) < 0) return;
+  const wasPlaying = R.playing;
+  if (wasPlaying) radioStop();
+  R.showResume = false;
+  R.diffFilter = v;
+  const ok = radioNormalizeAfterFilter(radioCurrentItem());
+  radioSavePrefs();
+  if (wasPlaying && ok && R.items.length) { R.playing = true; R.status = 'playing'; R.token++; radioSaveGlobal('playing'); radioRender(); radioLoop(); }
+  else { R.status = ok ? 'idle' : 'idle'; R.playing = false; radioRender(); }
+}
+function radioApplyScope(scopeId) {
+  if (!S.scopes[scopeId]) return;
+  const wasPlaying = R.playing;
+  if (wasPlaying) radioStop();
+  R.scopeId = scopeId; R.showResume = false;
+  R.allItems = buildRadioBaseItems(scopeId);
+  R.diffFilter = R.diffFilter; // preserve filter
+  R.items = R.allItems.filter(radioMatches);
+  R.idx = 0; R.emptyPrompt = !R.items.length;
+  radioRender();
+  if (wasPlaying && R.items.length) { R.sessionStarted = true; radioStart(); }
+}
+function radioApplyMode(mode) { if (!RADIO_MODE_NAMES[mode]) return; const was = R.playing; R.mode = mode; radioSavePrefs(); if (was) { radioStop(); radioStart(); } else radioRender(); }
+function radioApplyRate(v) { v = Number(v); if (RADIO_RATES.indexOf(v) < 0) return; R.rate = v; try { radioAudio.playbackRate = R.rate; } catch (e) {} radioSavePrefs(); if (R.sessionStarted) radioSaveGlobal(R.playing ? 'playing' : 'paused'); radioRender(); }
+function radioApplyPause(v) { v = Number(v); if (RADIO_PAUSES.indexOf(v) < 0) return; R.pause = v; radioSavePrefs(); if (R.sessionStarted) radioSaveGlobal(R.playing ? 'playing' : 'paused'); radioRender(); }
+function radioApplyEnTimes(v) { R.enTimes = Number(v) === 1 ? 1 : 2; radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender(); }
+function radioApplyEnPauseTimes(v) { v = Number(v); R.enPauseTimes = [1,2,3].indexOf(v) >= 0 ? v : 2; radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender(); }
+function radioSetDifficulty(diff, silent) {
+  const it = radioCurrentItem(); if (!it) return;
+  const next = difficultyOf(it.id) === diff ? null : diff;
+  setItemDifficulty(it, next).then(() => { renderRadioDifficulty(); });
+  if (!silent) toast('已标记难度：' + (next ? DIFF_LABEL[next] : '未分级'));
 }
 function bindRadioEvents() {
   radioLoadPrefs();
   $('#enterRadio').addEventListener('click', () => openRadio('stage1'));
   $('#closeRadio').addEventListener('click', closeRadio);
-  $('#radioSettingsBtn').addEventListener('click', () => { radioSyncUI(); $('#radioSettingsPanel').hidden = false; });
+  $('#radioSettingsBtn').addEventListener('click', radioSettingsOpen);
+  $('#radioCourseTrigger').addEventListener('click', radioSettingsOpen);
   $('#closeRadioSettings').addEventListener('click', () => { $('#radioSettingsPanel').hidden = true; });
   $('#radioSettingsPanel').addEventListener('click', e => { if (e.target.id === 'radioSettingsPanel') $('#radioSettingsPanel').hidden = true; });
-  $('#radioScope').addEventListener('change', e => { loadRadioScope(e.target.value, R.diffFilter); });
-  $('#radioDiffFilter').addEventListener('change', e => { loadRadioScope(R.scopeId, e.target.value); });
+  $('#radioScope').addEventListener('change', e => radioApplyScope(e.target.value));
+  $('#radioDiffFilter').addEventListener('change', e => radioApplyFilter(e.target.value, true));
   $('#radioToggle').addEventListener('click', radioToggle);
   $('#radioPrev').addEventListener('click', () => radioMoveSentence(-1));
   $('#radioNext').addEventListener('click', () => radioMoveSentence(1));
-  $('#radioPrevGroup').addEventListener('click', () => radioJumpGroup(-1));
-  $('#radioNextGroup').addEventListener('click', () => radioJumpGroup(1));
-  $('#radioDifficulty').addEventListener('click', async e => {
-    const b = e.target.closest('[data-rdiff]'); if (!b || !R.items[R.idx]) return;
-    const it = R.items[R.idx];
-    const curD = difficultyOf(it.id);
-    const next = curD === b.dataset.rdiff ? null : b.dataset.rdiff;
-    await setItemDifficulty(it, next);
-    syncRadioDifficulty(); // 当前播放队列保持稳定
-  });
+  $('#radioDifficulty').addEventListener('click', e => { const b = e.target.closest('[data-rdiff]'); if (b) radioSetDifficulty(b.dataset.rdiff); });
   $('#radioEnToggle').addEventListener('click', () => { R.showEn = !R.showEn; radioSavePrefs(); radioRender(); });
   $('#radioZhToggle').addEventListener('click', () => { R.showZh = !R.showZh; radioSavePrefs(); radioRender(); });
   $('#radioBody').addEventListener('click', () => { if (R.immersive) setRadioImmersive(false); });
   $('#radioImmersiveBtn').addEventListener('click', () => setRadioImmersive(!R.immersive));
+  $('#radioMethodBtn').addEventListener('click', radioSettingsOpen);
+  $('#radioPlayModeBtn').addEventListener('click', radioSettingsOpen);
+  $('#radioEmptyFilterBtn').addEventListener('click', radioSettingsOpen);
+  $('#radioEmptyPickBtn').addEventListener('click', radioSettingsOpen);
   $('#resumeBtn').addEventListener('click', () => {
-    const s = currentRadioSavedState(); if (!s) return;
-    radioApplyState(s, { resetPosition: false });
-    if (s.status === 'group_done') { if (R.unit !== 'seq') { R.idx = radioGroupAt(R.idx)[0]; R.round = 1; } R.sessionActive = true; }
-    else R.sessionActive = true;
-    $('#resumeBox').hidden = true; radioSyncUI(); radioRender(); radioStart();
+    if (currentRadioSavedState() && currentRadioSavedState().status === 'ended') radioResumeFresh();
+    else radioResumeContinue();
   });
-  $('#resumeFreshBtn').addEventListener('click', () => {
-    const s = currentRadioSavedState(); if (s) radioApplyState(s, { resetPosition: true }); else { R.idx = 0; R.groupStart = 0; R.round = 1; }
-    R.sessionActive = false; $('#resumeBox').hidden = true; radioSyncUI(); radioRender(); radioStart();
-  });
-  $$('#radioModes .state').forEach(b => b.addEventListener('click', () => {
-    const m = b.dataset.rm; if (!RADIO_MODE_NAMES[m] || R.mode === m) return;
-    R.mode = m; radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender();
-  }));
-  $$('#radioUnits .state').forEach(b => b.addEventListener('click', () => {
-    const u = b.dataset.unit; if (['seq','one','five'].indexOf(u) < 0 || R.unit === u) return;
-    const wasPlaying = R.playing; if (wasPlaying) radioStop();
-    R.unit = u; R.sessionActive = false; R.round = 1; R.groupStart = (u === 'seq') ? 0 : R.idx;
-    radioSavePrefs(); if (wasPlaying) radioStart(); else radioRender();
-  }));
-  $$('#radioRounds .state').forEach(b => b.addEventListener('click', () => {
-    R.groupRounds = b.dataset.rounds === 'inf' ? Infinity : (Number(b.dataset.rounds) || 1);
-    if (R.groupRounds !== Infinity && R.unit !== 'seq' && R.round > R.groupRounds) { R.round = 1; R.idx = radioGroupAt(R.idx)[0]; }
-    radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender();
-  }));
-  $$('#radioAfter .state').forEach(b => b.addEventListener('click', () => { R.afterGroup = b.dataset.after === 'stop' ? 'stop' : 'next'; radioSavePrefs(); radioRender(); }));
-  $('#radioPause').addEventListener('change', e => { const v = Number(e.target.value); R.pause = ([0,1,2,4].indexOf(v) >= 0) ? v : 1; radioSavePrefs(); radioRender(); });
-  $('#radioRate').addEventListener('change', e => { const v = Number(e.target.value); R.rate = RADIO_RATES.indexOf(v) >= 0 ? v : 1; try { radioAudio.playbackRate = R.rate; } catch (err) {} radioSavePrefs(); radioRender(); });
-  $('#radioEnTimes').addEventListener('change', e => { R.enTimes = Number(e.target.value) === 1 ? 1 : 2; radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender(); });
-  $('#radioEnPauseTimes').addEventListener('change', e => { const v = Number(e.target.value); R.enPauseTimes = ([1,2,3].indexOf(v) >= 0) ? v : 1; radioSavePrefs(); if (R.playing) { radioStop(); radioStart(); } else radioRender(); });
-  $('#radioLoop').addEventListener('change', e => { R.loop = e.target.checked; radioSavePrefs(); radioRender(); });
+  $('#resumeFreshBtn').addEventListener('click', radioResumeFresh);
+  $$('#radioModes .state').forEach(b => b.addEventListener('click', () => radioApplyMode(b.dataset.rm)));
+  $$('#radioMethods .state').forEach(b => b.addEventListener('click', () => radioApplyMethod(b.dataset.method)));
+  $('#radioPause').addEventListener('change', e => radioApplyPause(e.target.value));
+  $('#radioRate').addEventListener('change', e => radioApplyRate(e.target.value));
+  $('#radioEnTimes').addEventListener('change', e => radioApplyEnTimes(e.target.value));
+  $('#radioEnPauseTimes').addEventListener('change', e => radioApplyEnPauseTimes(e.target.value));
+  const rpp = $('#radioSettingsPanel'); if (rpp) rpp.addEventListener('change', e => { /* value handlers bound above */ });
 }
 
 /* ---------- 听写训练（横线直填，逐字母自动跳格；无语音识别） ---------- */
@@ -1630,17 +1917,18 @@ function bindDictEvents() {
   }));
 }
 
-/* ---------- 离线资源（Cache Storage）：整阶段队列 / 暂停继续 / 只补缺失 / 失败重试 / 持久化 ---------- */
+/* ---------- 离线资源 V3（按声音管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
 const OFFLINE = { status: null, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null };
 function offlineSupported() { return ('caches' in window); }
-function partResourceIds(part) {
-  const p = S.stage && S.stage.parts.find(x => x.part === part);
+function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
+function partResourceIds(part, voiceIds) {
+  const p = S.stage && S.stage.parts.find(x => x.part === Number(part));
   if (!p) return [];
   const out = [], seen = {};
   (p.enResIds || []).concat(p.zhResIds || []).forEach(id => { if (id && !seen[id]) { seen[id] = true; out.push(id); } });
   return out;
 }
-function allStageResourceIds() {
+function allStageResourceIds(voiceIds) {
   const out = [], seen = {};
   (S.stage ? S.stage.items : []).forEach(it => {
     [it.audioResId, it.zhResId].forEach(id => { if (id && !seen[id]) { seen[id] = true; out.push(id); } });
@@ -1650,22 +1938,24 @@ function allStageResourceIds() {
 function urlForRes(id) { const r = resourceFor(id); return r ? new URL(r.file, location.href).href : ''; }
 function stageMb() {
   const st = (S.stage && S.stage.stats) || { enBytes: 10720224, zhBytes: 12761424 };
-  const en = st.enBytes / 1048576, zh = st.zhBytes / 1048576, all = (st.enBytes + st.zhBytes) / 1048576;
-  return { en: en.toFixed(2) + 'MB', zh: zh.toFixed(2) + 'MB', all: all.toFixed(2) + 'MB' };
+  const en = st.enBytes / 1048576, zh = st.zhBytes / 1048576;
+  return { en: en.toFixed(2) + 'MB', zh: zh.toFixed(2) + 'MB', all: (en + zh).toFixed(2) + 'MB' };
 }
+function renderOfflineVoiceUI() {}
 function offlineLoad() {
   OFFLINE.loaded = true;
   const o = readJsonLS(LS_OFFLINE, null);
   OFFLINE.queue = []; OFFLINE.paused = false; OFFLINE.current = null;
-  if (o && o.v === 2 && Array.isArray(o.queue)) {
+  if (o && (o.v === 2 || o.v === 3) && Array.isArray(o.queue)) {
     const validParts = new Set(S.stage ? S.stage.parts.map(p => p.part) : [1,2,3,4,5,6,7,8,9,10]);
     const seen = new Set();
     o.queue.forEach(e => {
-      const part = Number(e && e.part);
+      const part = Number(e && (e.partNo !== undefined ? e.partNo : e.part));
       if (!validParts.has(part) || seen.has(part)) return;
       seen.add(part);
       const st = (e.state === 'error' || e.state === 'paused') ? e.state : 'pending';
-      OFFLINE.queue.push({ part, state: st, error: e.error || '', done: 0, total: 0 });
+      const vids = ['en_emma', 'zh_xiaoxiao'];
+      OFFLINE.queue.push({ part, stageId: 1, partKey: 'stage1-part' + String(part).padStart(2, '0'), voiceIds: vids, state: st, error: e.error || '', done: 0, total: 0 });
     });
     OFFLINE.paused = !!o.paused || OFFLINE.queue.length > 0; // 载入后不自动开跑，等用户点继续
     if (OFFLINE.queue.length && OFFLINE.queue[0].state === 'running') OFFLINE.queue[0].state = 'paused';
@@ -1673,8 +1963,11 @@ function offlineLoad() {
 }
 function offlineSave() {
   writeJsonLS(LS_OFFLINE, {
-    v: 2, paused: OFFLINE.paused,
-    queue: OFFLINE.queue.map(e => ({ part: e.part, state: e.state, error: e.error || '' })),
+    v: 3, paused: OFFLINE.paused,
+    queue: OFFLINE.queue.map(e => ({
+      stageId: e.stageId || 1, partNo: e.part, partKey: e.partKey || ('stage1-part' + String(e.part).padStart(2, '0')),
+      voiceIds: ['en_emma', 'zh_xiaoxiao'], state: e.state, error: e.error || '',
+    })),
     savedAt: new Date().toISOString(),
   });
 }
@@ -1690,20 +1983,21 @@ async function cachedUrlSet() {
   const keys = await cache.keys();
   return new Set(keys.map(r => r.url));
 }
-async function computeOfflineStatus() {
-  if (!offlineSupported()) return { supported: false, parts: {}, all: { complete: false, have: 0, total: 0 } };
+async function computeOfflineStatus(voiceIds) {
+  const vids = voiceIds || offlineVoiceIds();
+  if (!offlineSupported()) return { supported: false, voiceIds: vids, parts: {}, all: { complete: false, have: 0, total: 0 } };
   let set;
-  try { set = await cachedUrlSet(); } catch (e) { return { supported: false, parts: {}, all: { complete: false, have: 0, total: 0 } }; }
+  try { set = await cachedUrlSet(); } catch (e) { return { supported: false, voiceIds: vids, parts: {}, all: { complete: false, have: 0, total: 0 } }; }
   const parts = {};
   (S.stage ? S.stage.parts : []).forEach(p => {
-    const ids = partResourceIds(p.part);
+    const ids = partResourceIds(p.part, vids);
     let have = 0;
     ids.forEach(id => { if (set.has(urlForRes(id))) have++; });
     parts[p.part] = { total: ids.length, have: have, complete: ids.length > 0 && have === ids.length };
   });
-  const allIds = allStageResourceIds();
+  const allIds = allStageResourceIds(vids);
   let allHave = 0; allIds.forEach(id => { if (set.has(urlForRes(id))) allHave++; });
-  return { supported: true, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
+  return { supported: true, voiceIds: vids, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
 }
 function offlineSummaryHTML() {
   const s = OFFLINE.status, m = stageMb();
@@ -1711,7 +2005,8 @@ function offlineSummaryHTML() {
   if (!s.supported) return '当前环境不支持 Cache Storage 离线缓存。';
   const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
   const totalParts = S.stage ? S.stage.parts.length : 10;
-  return `<b>第一阶段离线包</b>：英文 ${m.en} + 中文 ${m.zh} = ${m.all}<br>` +
+  const pkg = `英文 Emma ${m.en} + 中文 ${m.zh} = ${m.all}`;
+  return `<b>第一阶段离线包</b>：${pkg}<br>` +
     `整个第一阶段：已缓存 ${s.all.have} / ${s.all.total} 个音频文件 · 已完整下载 ${doneParts} / ${totalParts} 部分（${s.all.complete ? '已完整离线' : '未完整离线'}）`;
 }
 function offlineHomeSummaryText() {
@@ -1849,7 +2144,7 @@ async function offlineDownloadPart(entry, onProgress) {
   if (!offlineSupported()) throw new Error('当前环境不支持离线缓存');
   const gen = OFFLINE.gen;
   const cache = await caches.open(AUDIO_CACHE);
-  const urls = Array.from(new Set(partResourceIds(entry.part).map(urlForRes).filter(Boolean)));
+  const urls = Array.from(new Set(partResourceIds(entry.part, entry.voiceIds || offlineVoiceIds()).map(urlForRes).filter(Boolean)));
   const existing = new Set((await cache.keys()).map(r => r.url));
   const todo = urls.filter(u => !existing.has(u));
   if (!todo.length) { onProgress(0, 0); return 0; }
@@ -1932,10 +2227,10 @@ function enqueuePart(part) {
   if (st && st.complete && !OFFLINE.queue.some(e => e.part === part)) { toast(`第${part}部分已经完整离线`); return; }
   const exist = OFFLINE.queue.find(e => e.part === part);
   if (exist) {
-    if (exist.state === 'error') { exist.state = 'pending'; exist.error = ''; }
+    if (exist.state === 'error') { exist.state = 'pending'; exist.error = ''; exist.voiceIds = offlineVoiceIds(); }
     else if (OFFLINE.running || !OFFLINE.paused) { toast(`第${part}部分已在下载队列中`); return; }
   } else {
-    OFFLINE.queue.push({ part, state: 'pending', error: '', done: 0, total: 0 });
+    OFFLINE.queue.push({ part, stageId: 1, partKey: 'stage1-part' + String(part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 });
   }
   OFFLINE.paused = false;
   offlineSave(); offlineUpdateUI();
@@ -1951,7 +2246,7 @@ function enqueueAll() {
   OFFLINE.queue.forEach(e => { if (e.state === 'error' || e.state === 'paused') { e.state = 'pending'; e.error = ''; } });
   let added = 0;
   incomplete.forEach(p => {
-    if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, state: 'pending', error: '', done: 0, total: 0 }); added++; }
+    if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, stageId: 1, partKey: 'stage1-part' + String(p.part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++; }
     else { const e = OFFLINE.queue.find(x => x.part === p.part); if (e.state !== 'pending') { e.state = 'pending'; e.error = ''; } }
   });
   if (!OFFLINE.queue.length) { toast('整个第一阶段已完整离线，可点「只补缺失 / 检查修复」检查'); offlineUpdateUI(); return; }
@@ -1995,7 +2290,7 @@ async function offlineRepair() {
   const incomplete = S.stage.parts.filter(p => !OFFLINE.status.parts[p.part].complete);
   OFFLINE.queue.forEach(e => { if (e.state === 'error' || e.state === 'paused') { e.state = 'pending'; e.error = ''; } });
   let added = 0;
-  incomplete.forEach(p => { if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, state: 'pending', error: '', done: 0, total: 0 }); added++; } });
+  incomplete.forEach(p => { if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, stageId: 1, partKey: 'stage1-part' + String(p.part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++; } });
   OFFLINE.queue.sort((a, b) => a.part - b.part);
   if (!OFFLINE.queue.length) { toast('检查完成：没有缺失音频'); offlineUpdateUI(); return; }
   OFFLINE.paused = false; OFFLINE.running = false;
@@ -2083,7 +2378,7 @@ function anyPanelOpen() {
   });
 }
 function closeAllPanels() {
-  ['#practiceSettingsPanel', '#recordsPanel', '#offlinePanel', '#radioSettingsPanel', '#shortcutHelp'].forEach(sel => {
+  ['#practiceSettingsPanel', '#recordsPanel', '#offlinePanel', '#radioSettingsPanel', '#shortcutHelp', '#stageSheet', '#courseSwitcher'].forEach(sel => {
     const el = $(sel); if (el) el.hidden = true;
   });
   const tools = $('#toolsPanel');
@@ -2178,7 +2473,7 @@ function exposeDebug() {
       isSpeed: S.practice.isSpeed, diffFilter: S.practice.diffFilter, direction: S.practice.direction, more: S.practice.more,
       currentId: S.practice.items[S.practice.idx] ? S.practice.items[S.practice.idx].id : null,
       cur: cur ? { difficulty: cur.difficulty, listen: cur.listen, independent: cur.listenIndependent, hints: cur.hints.slice(), visibleHints: (cur.visibleHints || []).slice(), retest: cur.retest, speak: cur.speak, plays: cur.plays } : null,
-      radio: { scope: R.scopeId, diffFilter: R.diffFilter, idx: R.idx, playing: R.playing, mode: R.mode, rate: R.rate, total: R.items.length, sessionActive: R.sessionActive, showEn: R.showEn, showZh: R.showZh, immersive: R.immersive },
+      radio: { scope: R.scopeId, diffFilter: R.diffFilter, idx: R.idx, playing: R.playing, mode: R.mode, method: R.method, pause: R.pause, rate: R.rate, total: R.items.length, sessionActive: R.sessionStarted, currentId: (radioCurrentItem() || {}).id || null, currentPart: (radioCurrentItem() || {}).part || null, emptyPrompt: R.emptyPrompt, showResume: R.showResume, showEn: R.showEn, showZh: R.showZh, immersive: R.immersive, resume: currentRadioSavedState() },
       dict: { open: D.open, idx: D.idx, done: D.done, sel: D.sel, plays: D.plays, session: D.session ? { words: D.session.words, filled: D.session.filled, keys: D.session.keys } : null },
       offline: OFFLINE.status, busy: OFFLINE.running,
       offlineQueue: OFFLINE.queue.map(x => ({ part: x.part, state: x.state, error: x.error, done: x.done, total: x.total })),
@@ -2201,6 +2496,19 @@ function exposeDebug() {
     downloadPart: enqueuePart, downloadAll: enqueueAll, deletePart, deleteAllOffline, refreshOfflineStatus,
     enqueuePart, enqueueAll, offlinePauseToggle, offlineResume, offlineRepair,
     renderHome, radioRender, closeAllPanels, closeRadio,
+    radioSet: (scopeId, diffFilter, idx, method) => {
+      if (!S.scopes[scopeId]) return false;
+      if (RADIO_METHOD_NAMES[method]) R.method = method;
+      R.scopeId = scopeId;
+      R.diffFilter = ['all','none','easy','normal','hard'].indexOf(diffFilter) >= 0 ? diffFilter : 'all';
+      R.allItems = buildRadioBaseItems(scopeId);
+      R.items = R.allItems.filter(radioMatches);
+      R.idx = Math.max(0, Math.min(R.items.length - 1, Number(idx) || 0));
+      R.emptyPrompt = !R.items.length;
+      R.showResume = false; R.sessionStarted = true;
+      radioRender();
+      return true;
+    },
   };
 }
 
@@ -2224,6 +2532,9 @@ async function boot() {
   const sb = $('#shortcutBtn'); if (sb) sb.addEventListener('click', () => toggleShortcutHelp());
   const sc = $('#shortcutClose'); if (sc) sc.addEventListener('click', () => toggleShortcutHelp(false));
   const sh = $('#shortcutHelp'); if (sh) sh.addEventListener('click', e => { if (e.target.id === 'shortcutHelp') toggleShortcutHelp(false); });
+  const hp = $('#homeStagePill'); if (hp) hp.addEventListener('click', () => { closeAllPanels(); $('#stageSheet').hidden = false; });
+  const cs = $('#closeStageSheet'); if (cs) cs.addEventListener('click', () => { $('#stageSheet').hidden = true; });
+  const sts = $('#stageSheet'); if (sts) sts.addEventListener('click', e => { if (e.target.id === 'stageSheet') $('#stageSheet').hidden = true; });
   bindPartsEvents();
   bindCatalogEvents();
   bindPracticeEvents();
@@ -2245,6 +2556,7 @@ async function boot() {
     S.scopes = CoreLogic.buildScopeLists(stage, samples);
     offlineLoad();
     radioPopulateScopes();
+    applyUiToScreen();
     exposeDebug();
     setView('home');
     refreshOfflineStatus().catch(() => {});

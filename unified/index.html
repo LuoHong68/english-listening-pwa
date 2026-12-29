@@ -7,10 +7,10 @@
 <title>英语听说 · 统一学习</title>
 <link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=3">
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=2', { scope: './' }).catch(function () {});
+  navigator.serviceWorker.register('sw.js?v=3', { scope: './' }).catch(function () {});
 }
 </script>
 </head>
@@ -40,10 +40,10 @@ if ('serviceWorker' in navigator) {
   <section id="viewHome" class="view home-view">
     <div class="home-grid">
       <div class="home-left">
-        <div class="stage-pill">第一阶段
+        <button class="stage-pill" id="homeStagePill" aria-haspopup="dialog">第一阶段
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           <small id="homeStageCount">共 1,150 条</small>
-        </div>
+        </button>
         <button class="continue-card" id="continueCard">
           <div class="wave-deco">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
@@ -142,6 +142,13 @@ if ('serviceWorker' in navigator) {
   <section id="viewParts" class="view parts-view" hidden>
     <div class="progress-wrap"><div class="progress-meta"><span>第一阶段 · 10 个部分</span><span class="count" id="partsCount"></span></div></div>
     <div class="parts-tools card">
+      <div class="search-wrap" style="position:relative;margin-bottom:8px">
+        <input id="partsSearch" type="search" placeholder="搜索课程主题或部分编号（如 第6部分 / 6 / 1-6）" autocomplete="off" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#FAFBF7;font-size:14px;outline:none">
+      </div>
+      <div class="row2 second" style="margin-bottom:8px">
+        <button id="partsLocateBtn" class="btn">定位上次学习</button>
+        <button id="partsJumpBtn" class="btn">回到顶部</button>
+      </div>
       <button id="downloadStageQuickBtn" class="btn primary">⬇ 下载整个第一阶段离线包</button>
       <div class="note" id="partsOfflineNote"></div>
     </div>
@@ -152,7 +159,9 @@ if ('serviceWorker' in navigator) {
   <section id="viewPractice" class="view practice-view" hidden>
     <div class="progress-wrap">
       <div class="progress-meta">
-        <span class="accent-dot"><i></i><span id="practiceScopeLabel"></span></span>
+        <button class="course-trigger" id="practiceCourseTrigger" aria-haspopup="dialog"><i></i><span id="practiceScopeLabel"></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
         <span class="count" id="idxText">1 / 1</span>
       </div>
       <div class="progress-track"><div id="practiceProgress" class="progress-fill" style="width:0%"></div></div>
@@ -297,6 +306,28 @@ if ('serviceWorker' in navigator) {
   </div>
 </div>
 
+<!-- ================= V3 阶段选择面板 ================= -->
+<div id="stageSheet" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">选择学习阶段</div><button id="closeStageSheet" class="sheet-done">完成</button></div>
+    <button class="sheet-row" style="width:100%;text-align:left;min-height:58px;background:var(--primary-soft);border-radius:14px;padding:0 12px">
+      <span><span style="font-weight:700;font-size:15px">第一阶段 <span class="note">Intro</span></span><br><span class="note">10 个部分 · 1,150 条 · 已收录</span></span><span class="sheet-done" style="padding:0">✓</span>
+    </button>
+    <div class="note" style="margin-top:10px">阶段 2–8 的正式课程文件到达后按 V3 目录契约导入，不改现有 ID 与学习记录；首页不为未导入阶段放灰色占位。</div>
+  </div>
+</div>
+
+<!-- ================= V3 学习页课程快速切换面板 ================= -->
+<div id="courseSwitcher" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">选择课程</div><button id="closeCourseSwitcher" class="sheet-done">关闭</button></div>
+    <div class="note" id="switcherScopeNote" style="margin-bottom:8px"></div>
+    <div id="switcherList" class="switcher-list"></div>
+  </div>
+</div>
+
 <!-- ================= 离线资源面板 ================= -->
 <div id="offlinePanel" class="panel" hidden>
   <div class="panel-in sheet offline-sheet">
@@ -336,10 +367,18 @@ if ('serviceWorker' in navigator) {
     </div>
     <div class="radio-immersive-meta" id="radioImmersiveMeta" hidden></div>
     <div class="progress-wrap radio-progress">
-      <div class="progress-meta"><span class="accent-dot"><i></i><span id="radioScopeLabel">第一阶段 · 英语精练</span></span><span class="count" id="radioIdx">0 / 0</span></div>
+      <div class="progress-meta"><button class="course-trigger" id="radioCourseTrigger" aria-haspopup="dialog"><i></i><span id="radioScopeLabel">整个第一阶段</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button><span class="count" id="radioIdx">0 / 0</span></div>
       <div class="progress-track"><div id="radioProgressFill" class="progress-fill" style="width:0%"></div></div>
     </div>
     <div class="radio-mode-line" id="radioMeta"></div>
+    <div id="radioEmptyBox" class="resume-box radio-resume" hidden>
+      <div class="radio-meta" id="radioEmptyText">当前部分没有符合筛选条件的内容</div>
+      <div class="row2" style="margin-top:8px">
+        <button id="radioEmptyFilterBtn" class="btn primary">修改筛选</button>
+        <button id="radioEmptyPickBtn" class="btn">选择其他部分</button>
+      </div>
+    </div>
     <div id="resumeBox" class="resume-box radio-resume" hidden>
       <div id="resumeText" class="radio-meta"></div>
       <div class="row2" style="margin-top:8px">
@@ -363,11 +402,11 @@ if ('serviceWorker' in navigator) {
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 5v14" stroke-width="2.2"/><path d="M5.5 6.2v11.6l9.1-5.8z" fill="currentColor" stroke="none"/></svg>
         </button>
       </div>
-      <div class="row2 second radio-group-jump" id="radioGroupJumpRow" hidden>
-        <button id="radioPrevGroup" class="btn">← 上一组</button>
-        <button id="radioNextGroup" class="btn">下一组 →</button>
-      </div>
       <div class="difficulty" id="radioDifficulty"></div>
+      <div class="radio-quick-row">
+        <button class="disp-toggle" id="radioMethodBtn" aria-haspopup="dialog"><span id="radioMethodLabel">顺序播放</span>⌄</button>
+        <button class="disp-toggle" id="radioPlayModeBtn" aria-haspopup="dialog"><span id="radioPlayModeLabel">英停英</span>⌄</button>
+      </div>
       <div class="radio-display-row">
         <button class="disp-toggle" id="radioEnToggle" data-rhint="en">英文</button>
         <button class="disp-toggle" id="radioZhToggle" data-rhint="zh">中文</button>
@@ -392,32 +431,19 @@ if ('serviceWorker' in navigator) {
         </select>
       </div>
     </div>
+    <div class="sheet-label">播放方式</div>
+    <div class="seg" id="radioMethods">
+      <button class="state" data-method="sequential">顺序播放</button>
+      <button class="state" data-method="single">单句循环</button>
+      <button class="state" data-method="part_loop">本部分循环</button>
+    </div>
+    <div class="note" id="radioMethodNote"></div>
     <div class="sheet-label">播放模式</div>
     <div class="seg" id="radioModes">
       <button class="state" data-rm="pure_en">纯英文</button>
       <button class="state on" data-rm="en_pause_en">英停英</button>
       <button class="state" data-rm="en_zh_en">英中英</button>
       <button class="state" data-rm="zh_pause_en">中停英</button>
-    </div>
-    <div class="sheet-label">循环方式</div>
-    <div class="seg" id="radioUnits">
-      <button class="state on" data-unit="seq">顺序播放</button>
-      <button class="state" data-unit="one">单句</button>
-      <button class="state" data-unit="five">5句</button>
-    </div>
-    <div id="radioGroupOpts" hidden>
-      <div class="sheet-label">每组播放</div>
-      <div class="seg" id="radioRounds">
-        <button class="state" data-rounds="1">1 遍</button>
-        <button class="state" data-rounds="2">2 遍</button>
-        <button class="state" data-rounds="3">3 遍</button>
-        <button class="state" data-rounds="inf">无限</button>
-      </div>
-      <div class="sheet-label">本组结束后</div>
-      <div class="seg" id="radioAfter">
-        <button class="state" data-after="next">自动下一组</button>
-        <button class="state" data-after="stop">本组后停止</button>
-      </div>
     </div>
     <div class="sheet-label">播放细节</div>
     <div class="sheet-card">
@@ -427,21 +453,21 @@ if ('serviceWorker' in navigator) {
           <option value="1" selected>1.00×</option><option value="1.1">1.10×</option><option value="1.2">1.20×</option>
         </select>
       </div>
-      <div class="sheet-row"><span class="k">停顿时间</span>
+      <div class="sheet-row" id="radioPauseRow"><span class="k">训练停顿（模式内部）</span>
         <select id="radioPause" class="inline-select">
-          <option value="0" selected>0 秒</option><option value="1">1 秒</option><option value="2">2 秒</option><option value="4">4 秒</option>
+          <option value="0" selected>0 秒</option><option value="0.5">0.5 秒</option><option value="1">1 秒</option>
+          <option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option>
         </select>
       </div>
       <div class="sheet-row" id="radioEnPauseWrap"><span class="k">英停英英语</span>
-        <select id="radioEnPauseTimes" class="inline-select"><option value="1" selected>1 遍</option><option value="2">2 遍</option><option value="3">3 遍</option></select>
+        <select id="radioEnPauseTimes" class="inline-select"><option value="1">1 遍</option><option value="2" selected>2 遍</option><option value="3">3 遍</option></select>
       </div>
       <div class="sheet-row" id="radioEnTimesWrap"><span class="k">英中英英语</span>
         <select id="radioEnTimes" class="inline-select"><option value="1">1 遍</option><option value="2" selected>2 遍</option></select>
       </div>
     </div>
-    <div class="sheet-label">循环与沉浸</div>
+    <div class="sheet-label">沉浸</div>
     <div class="sheet-card">
-      <div class="sheet-row" id="radioLoopWrap"><span class="k">全部播完后从头循环</span><input type="checkbox" id="radioLoop" checked></div>
       <div class="sheet-row"><span class="k">沉浸字幕模式</span><button id="radioImmersiveBtn" class="btn mini-btn">开启</button></div>
     </div>
     <div class="sheet-label">英文字号</div>
@@ -452,7 +478,7 @@ if ('serviceWorker' in navigator) {
     <div class="seg" id="radioThemeRow">
       <button data-uitheme="light">浅色（暖纸白）</button><button data-uitheme="dark">深色</button>
     </div>
-    <div class="note">仅美音 Emma + 中文晓晓；默认 1.00× 自然原速，慢速只作辅助；切句立即播放。</div>
+    <div class="note">仅美音 Emma + 中文晓晓；顺序播放每部分先速练词/短语、后精练句子，跨部分直到最后一条停止；句间/部分切换不额外等待。</div>
   </div>
 </div>
 
@@ -511,9 +537,9 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="core-logic.js?v=2"></script>
-<script src="radio-logic.js?v=2"></script>
-<script src="dictation-logic.js?v=2"></script>
-<script src="app.js?v=2"></script>
+<script src="core-logic.js?v=3"></script>
+<script src="radio-logic.js?v=3"></script>
+<script src="dictation-logic.js?v=3"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
