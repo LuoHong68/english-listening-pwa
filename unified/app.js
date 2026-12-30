@@ -2003,7 +2003,7 @@ function bindDictEvents() {
 }
 
 /* ---------- 离线资源 V3（按声音/阶段管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
-const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null };
+const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0 };
 function offlineSupported() { return ('caches' in window); }
 function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
 function entryStageId(e) { return Number(e && e.stageId) || 1; }
@@ -2149,6 +2149,7 @@ function updateOfflineHomeUI() {
   const hp = $('#homeStagePill'); // no-op
 }
 async function refreshOfflineStatus() {
+  const seq = ++OFFLINE.refreshSeq;
   if (!OFFLINE.loaded) offlineLoad();
   if ((S.view === 'home' || S.view === 'parts') && $('#offlinePanel').hidden) S.offlineStageId = S.homeStageId || 'stage1';
   const map = {};
@@ -2162,6 +2163,7 @@ async function refreshOfflineStatus() {
         : { supported: false, voiceIds: offlineVoiceIds(), stageId: st.stageId, parts: {}, all: { complete: false, have: 0, total: 0 } };
     }
   }
+  if (seq !== OFFLINE.refreshSeq) return; // 已有更新的刷新（如删除全部离线）覆盖本次结果
   OFFLINE.statusMap = map;
   OFFLINE.status = map[S.offlineStageId] || map[S.homeStageId] || map.stage1 || null;
   updateOfflineHomeUI();
@@ -2341,9 +2343,10 @@ async function offlineProcess() {
     }
   } finally {
     if (OFFLINE.gen === gen) {
-      OFFLINE.running = false; OFFLINE.current = null;
+      OFFLINE.current = null;
       if (OFFLINE.paused && OFFLINE.queue.some(e => e.state === 'running')) OFFLINE.queue.forEach(e => { if (e.state === 'running') e.state = 'paused'; });
       await refreshOfflineStatus();
+      OFFLINE.running = false;
       offlineSave(); offlineUpdateUI(); updateOfflineHomeUI();
       if (S.view === 'home') renderHome();
     }

@@ -1,18 +1,18 @@
 /* M1 本地统一应用 Service Worker（独立缓存，不与旧应用 elp-* 混用）
- * - 外壳/数据：网络优先，失败回退缓存
- * - 音频：完整 200 响应缓存（audio cache）；带 Range 请求从缓存切片返回 206
- * - 仅美音 + 中文音频；无英音
+ * - 外壳/数据：缓存优先 + 后台静默更新（stale-while-revalidate）；无缓存时联网并写入，离线回退缓存
+ * - 音频：完整 200 响应缓存（audio cache，缓存优先）；带 Range 请求从缓存切片返回 206
+ * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v5';
+const SHELL_CACHE = 'm1-unified-shell-v6';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=5',
-  'core-logic.js?v=5',
-  'radio-logic.js?v=5',
-  'dictation-logic.js?v=5',
-  'app.js?v=5',
+  'app.css?v=6',
+  'core-logic.js?v=6',
+  'radio-logic.js?v=6',
+  'dictation-logic.js?v=6',
+  'app.js?v=6',
   'data/stage1.json',
   'data/stage2.json',
   'data/stage3.json',
@@ -81,6 +81,34 @@ async function serveAudio(req, url) {
   });
 }
 
+function shellCacheKey(req, scope) {
+  if (req.mode === 'navigate') return new URL('./', scope).href;
+  return req;
+}
+
+async function serveShell(req, event, scope) {
+  const cache = await caches.open(SHELL_CACHE);
+  const cached = await cache.match(req, { ignoreSearch: true });
+  const key = shellCacheKey(req, scope);
+  const revalidate = fetch(req, { cache: 'no-store' }).then(res => {
+    if (res && res.ok) return cache.put(key, res.clone()).then(() => res);
+    return res;
+  });
+  if (cached) {
+    // 先返回本地缓存；后台静默拉取最新文件更新缓存，下次打开生效
+    event.waitUntil(revalidate.catch(() => {}));
+    return cached;
+  }
+  try {
+    return await revalidate;
+  } catch (e) {
+    const fallback = await cache.match(new URL('index.html', scope).href, { ignoreSearch: true })
+      || await cache.match(new URL('./', scope).href, { ignoreSearch: true });
+    if (fallback) return fallback;
+    throw e;
+  }
+}
+
 self.addEventListener('fetch', event => {
   const req = event.request;
   if (req.method !== 'GET') return;
@@ -94,13 +122,5 @@ self.addEventListener('fetch', event => {
     return;
   }
 
-  event.respondWith(
-    fetch(req, { cache: 'no-store' }).then(res => {
-      if (res && res.ok) {
-        const copy = res.clone();
-        caches.open(SHELL_CACHE).then(cache => cache.put(req, copy)).catch(() => {});
-      }
-      return res;
-    }).catch(() => caches.match(req).then(hit => hit || caches.match(new URL('index.html', scope).href)))
-  );
+  event.respondWith(serveShell(req, event, scope.href));
 });
