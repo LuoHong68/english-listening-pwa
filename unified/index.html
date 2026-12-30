@@ -7,10 +7,10 @@
 <title>英语听说 · 统一学习</title>
 <link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=3">
+<link rel="stylesheet" href="app.css?v=5">
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=3', { scope: './' }).catch(function () {});
+  navigator.serviceWorker.register('sw.js?v=5', { scope: './' }).catch(function () {});
 }
 </script>
 </head>
@@ -40,7 +40,7 @@ if ('serviceWorker' in navigator) {
   <section id="viewHome" class="view home-view">
     <div class="home-grid">
       <div class="home-left">
-        <button class="stage-pill" id="homeStagePill" aria-haspopup="dialog">第一阶段
+        <button class="stage-pill" id="homeStagePill" aria-haspopup="dialog"><span id="homeStageName">第一阶段</span>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
           <small id="homeStageCount">共 1,150 条</small>
         </button>
@@ -96,7 +96,7 @@ if ('serviceWorker' in navigator) {
         <div class="home-links">
           <button class="home-link" id="openCatalogBtn"><span class="left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h7z"/></svg>
-            全部课程 · 10 个部分</span><span class="right">›</span></button>
+            <span id="openCatalogLabel">全部课程 · 10 个部分</span></span><span class="right">›</span></button>
           <button class="home-link" id="offlineBtn"><span class="left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l4-4m-4 4l-4-4M4 19h16"/></svg>
             离线资源</span><span class="right"><span id="homeOfflineSummary">检查中…</span></span></button>
@@ -140,7 +140,7 @@ if ('serviceWorker' in navigator) {
 
   <!-- 部分列表（首页“全部课程”进入） -->
   <section id="viewParts" class="view parts-view" hidden>
-    <div class="progress-wrap"><div class="progress-meta"><span>第一阶段 · 10 个部分</span><span class="count" id="partsCount"></span></div></div>
+    <div class="progress-wrap"><div class="progress-meta"><span id="partsStageTitle">第一阶段 · 10 个部分</span><span class="count" id="partsCount"></span></div></div>
     <div class="parts-tools card">
       <div class="search-wrap" style="position:relative;margin-bottom:8px">
         <input id="partsSearch" type="search" placeholder="搜索课程主题或部分编号（如 第6部分 / 6 / 1-6）" autocomplete="off" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#FAFBF7;font-size:14px;outline:none">
@@ -311,10 +311,8 @@ if ('serviceWorker' in navigator) {
   <div class="panel-in sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head"><div class="sheet-title">选择学习阶段</div><button id="closeStageSheet" class="sheet-done">完成</button></div>
-    <button class="sheet-row" style="width:100%;text-align:left;min-height:58px;background:var(--primary-soft);border-radius:14px;padding:0 12px">
-      <span><span style="font-weight:700;font-size:15px">第一阶段 <span class="note">Intro</span></span><br><span class="note">10 个部分 · 1,150 条 · 已收录</span></span><span class="sheet-done" style="padding:0">✓</span>
-    </button>
-    <div class="note" style="margin-top:10px">阶段 2–8 的正式课程文件到达后按 V3 目录契约导入，不改现有 ID 与学习记录；首页不为未导入阶段放灰色占位。</div>
+    <div id="stageSheetList"></div>
+    <div class="note" style="margin-top:10px">已收录第一阶段、第二阶段、第三阶段、第四阶段（Emma + 晓晓配音）；切换阶段只改变首页/全部课程/离线管理范围，不改变已有学习记录、断点和离线队列。</div>
   </div>
 </div>
 
@@ -333,6 +331,7 @@ if ('serviceWorker' in navigator) {
   <div class="panel-in sheet offline-sheet">
     <div class="sheet-handle"></div>
     <div class="sheet-head"><div class="sheet-title">离线资源</div><button id="closeOffline" class="sheet-done">关闭</button></div>
+    <div id="offlineStageTabs" class="seg" style="margin-bottom:8px"></div>
     <div class="offline-hero">
       <div id="offlineSummary" class="offline-summary">正在检查离线状态…</div>
       <div class="offline-progress-track"><div id="offlineProgressBar" class="offline-progress-fill" style="width:0%"></div></div>
@@ -349,7 +348,7 @@ if ('serviceWorker' in navigator) {
     </div>
     <div class="label small">按部分离线（可连续加入队列）</div>
     <div id="offlinePartsList" class="offline-parts"></div>
-    <div class="note">英文 Emma 美音 10.22MB + 中文晓晓 12.17MB = 约 22.39MB；以后新增提示资源/分段音频也纳入同一离线清单。队列会记住；iPhone 进入后台可能暂停，回到前台点「继续未完成下载」即可只补缺失文件。</div>
+    <div class="note">离线包按阶段独立统计与下载；英文 Emma 美音 + 中文晓晓。队列会记住（跨阶段按阶段/部分区分）；iPhone 进入后台可能暂停，回到前台点「继续未完成下载」即可只补缺失文件。</div>
   </div>
 </div>
 
@@ -537,9 +536,9 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="core-logic.js?v=3"></script>
-<script src="radio-logic.js?v=3"></script>
-<script src="dictation-logic.js?v=3"></script>
-<script src="app.js?v=3"></script>
+<script src="core-logic.js?v=5"></script>
+<script src="radio-logic.js?v=5"></script>
+<script src="dictation-logic.js?v=5"></script>
+<script src="app.js?v=5"></script>
 </body>
 </html>

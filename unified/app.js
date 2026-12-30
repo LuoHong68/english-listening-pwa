@@ -2,7 +2,7 @@
 'use strict';
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
-const APP_VERSION = 'm1-3.0';
+const APP_VERSION = 'm1-3.2';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 
 /* ---------- 持久化：IndexedDB（独立于旧应用），失败退回 localStorage ---------- */
@@ -51,12 +51,40 @@ function writeJsonLS(key, val) { try { localStorage.setItem(key, JSON.stringify(
 
 /* ---------- 全局状态 ---------- */
 const LS_UI='m1_ui_prefs_v1', LS_FILTERS='m1_practice_filter_v1', LS_MORE='m1_more_expanded_v1', LS_OFFLINE='m1_offline_queue_v1', LS_LAST_SCOPE='m1_last_scope_v1';
+const LS_HOME_STAGE = 'm1_home_stage_v1';
 const S = {
-  stage: null, resources: null, samples: null, scopes: {}, legacyMap: {},
+  stage: null, stages: [], stageMap: {}, resources: null, samples: null, scopes: {}, legacyMap: {},
+  homeStageId: 'stage1', catalogStageId: 'stage1', offlineStageId: 'stage1',
   view: 'home', backTarget: null, catalogPart: null, catalogFilter: 'all', catalogQuery: '',
   practice: { scopeId: null, items: [], idx: 0, isSpeed: false, diffFilter: 'all', direction: 'en2zh', more: false, hideText: false },
   ui: { size: 'normal', theme: 'light' },
 };
+function stageById(id) { return (id && S.stageMap[id]) || S.stage || S.stages[0] || null; }
+function homeStage() { return stageById(S.homeStageId || 'stage1'); }
+function stageNumOf(id) { const m = /stage(\d+)/.exec(id || ''); return m ? Number(m[1]) : 1; }
+function stageIdOfNum(n) { return 'stage' + Number(n || 1); }
+function scopeStageId(scopeId) { return CoreLogic.stageIdOfScope(scopeId); }
+function scopeStage(scopeId) { return stageById(scopeStageId(scopeId) || S.homeStageId); }
+function scopeLabelOf(scopeId) {
+  const sid = CoreLogic.stageIdOfScope(scopeId);
+  const st = sid ? stageById(sid) : homeStage();
+  return CoreLogic.scopeLabel(scopeId, st ? st.parts : []);
+}
+function moduleScopeFor(stageId, mode) { return stageId === 'stage1' ? ('module' + mode) : (stageId + '-module' + mode); }
+function partScopeFor(stageId, part, mode) {
+  const base = stageId === 'stage1' ? ('part-' + part) : (stageId + '-part-' + part);
+  return mode ? (base + '-' + mode) : base;
+}
+function scopeIsModule(scopeId) { return /^(?:stage[1-8]-)?module[AB]$/.test(scopeId || ''); }
+function scopeIsPart(scopeId) { return /^(?:stage[1-8]-)?part-\d+/.test(scopeId || ''); }
+function scopeStageLabel(scopeId) { const st = scopeStage(scopeId); return st ? st.stageName : ''; }
+function radioPartKey(stageId, part) { return stageId + '-part' + String(part).padStart(2, '0'); }
+function offlineStageStatus(stageId) {
+  const id = stageId || S.homeStageId || 'stage1';
+  if (OFFLINE.statusMap && OFFLINE.statusMap[id]) return OFFLINE.statusMap[id];
+  if (S.offlineStageId === id && OFFLINE.status) return OFFLINE.status;
+  return null;
+}
 const RECORDS_MAP = {};   // 按永久课程 ID 缓存记录（含难度）
 let cur = null;
 const MEM = {};
@@ -119,7 +147,7 @@ function resourceFor(resId) { return (S.resources && S.resources.resources && S.
 function resFile(resId) { const r = resourceFor(resId); return r ? r.file : ''; }
 function itemAudioResId(it, lang) { return it ? (lang === 'zh' ? it.zhResId : it.audioResId) : null; }
 function itemAudioFile(it, lang) { return resFile(itemAudioResId(it, lang)); }
-function itemDuration(it) { const r = resourceFor(it.audioResId); return r ? r.duration : 0; }
+function itemDuration(it) { const r = resourceFor(it.audioResId); const d = r && Number(r.duration); return isFinite(d) && d > 0 ? d : 0; }
 function getRecord(id) { return RECORDS_MAP[id] || MEM[id] || null; }
 function difficultyOf(id) { const r = getRecord(id); return (r && (r.difficulty === 'easy' || r.difficulty === 'normal' || r.difficulty === 'hard')) ? r.difficulty : null; }
 
@@ -258,7 +286,7 @@ function readSpeedDirection() { const v = readJsonLS('m1_speed_direction_v1', 'e
 function saveSpeedDirection(v) { writeJsonLS('m1_speed_direction_v1', v === 'zh2en' ? 'zh2en' : 'en2zh'); }
 function readLastScope() { const v = readJsonLS(LS_LAST_SCOPE, null); return (v && v.scopeId && S.scopes[v.scopeId]) ? v : null; }
 function saveLastScope(scopeId, id) { writeJsonLS(LS_LAST_SCOPE, { scopeId, id, updatedAt: new Date().toISOString() }); }
-function scopeIsSpeed(scopeId) { return scopeId === 'moduleA' || /-A$/.test(scopeId || ''); }
+function scopeIsSpeed(scopeId) { return /^(?:stage[1-8]-)?moduleA$/.test(scopeId || '') || /-A$/.test(scopeId || ''); }
 function diffMatches(item, diffFilter) {
   if (!diffFilter || diffFilter === 'all') return true;
   const d = difficultyOf(item.id);
@@ -294,8 +322,11 @@ function loadPracticeRate() {
 /* ---------- 视图切换 ---------- */
 function practiceSubLabel(item) {
   const sc = S.practice.scopeId;
-  const base = CoreLogic.scopeLabel(sc, S.stage ? S.stage.parts : []);
-  if (sc === 'moduleA' || sc === 'moduleB') return item ? `第${item.part}部分 · ${moduleLabel(item)}` : base;
+  const base = scopeLabelOf(sc);
+  if (scopeIsModule(sc)) {
+    const st = scopeStage(sc);
+    return item ? `${st ? st.stageName + ' · ' : ''}第${item.part}部分 · ${moduleLabel(item)}` : base;
+  }
   return base;
 }
 function setView(view) {
@@ -308,19 +339,22 @@ function setView(view) {
   const sb = $('#settingsBtn'); if (sb) sb.hidden = view !== 'practice';
   const sc = $('#screen'); if (sc) sc.dataset.page = view;
   if (view === 'home') {
+    const hs = homeStage();
     $('#appTitle').textContent = '英语学习';
-    $('#appSub').textContent = '第一阶段 · 仅美音 Emma';
+    $('#appSub').textContent = (hs ? hs.stageName : '第一阶段') + ' · 仅美音 Emma';
     S.backTarget = null;
     renderHome();
     refreshOfflineStatus().catch(() => {});
   } else if (view === 'parts') {
+    const hs = homeStage();
     $('#appTitle').textContent = '全部课程';
-    $('#appSub').textContent = '第一阶段 · 10 个部分';
+    $('#appSub').textContent = (hs ? hs.stageName : '第一阶段') + ' · ' + (hs ? hs.parts.length : 10) + ' 个部分';
     renderPartsList();
     refreshOfflineStatus().catch(() => {});
   } else if (view === 'catalog') {
+    const cs = stageById(S.catalogStageId || S.homeStageId);
     $('#appTitle').textContent = '课程目录';
-    $('#appSub').textContent = S.catalogPart ? `第一阶段 · 第${S.catalogPart}部分` : '第一阶段';
+    $('#appSub').textContent = cs ? (cs.stageName + (S.catalogPart ? ` · 第${S.catalogPart}部分` : '')) : '课程目录';
   } else if (view === 'practice') {
     const item = S.practice.items[S.practice.idx];
     $('#appTitle').textContent = S.practice.isSpeed ? '英语速练' : '英语精练';
@@ -332,7 +366,7 @@ function goBack() {
   if (recorder && recorder.state === 'recording') stopRec();
   closeAllPanels();
   if (S.view === 'practice' && S.backTarget && S.backTarget.view === 'catalog' && S.backTarget.part) {
-    const part = S.backTarget.part; S.backTarget = null; openCatalog(part); return;
+    const part = S.backTarget.part, stageId = S.backTarget.stageId; S.backTarget = null; openCatalog(part, stageId); return;
   }
   if (S.view === 'catalog') { openParts(); return; }
   S.backTarget = null; setView('home');
@@ -383,18 +417,21 @@ function applyPracticeFilter(newFilter) {
 
 /* ---------- 首页 / 部分目录 ---------- */
 function renderHome() {
-  if (!S.stage) return;
-  const st = S.stage.stats;
-  const ca = $('#countA'), cb = $('#countB'), hc = $('#homeStageCount');
+  const hs = homeStage();
+  if (!hs) return;
+  const st = hs.stats;
+  const ca = $('#countA'), cb = $('#countB'), hc = $('#homeStageCount'), hn = $('#homeStageName');
   if (ca) ca.textContent = st.aOnly;
   if (cb) cb.textContent = st.bOnly;
   if (hc) hc.textContent = `共 ${st.total.toLocaleString()} 条`;
-  const ra = $('#resumeA'); if (ra) ra.textContent = resumeTextFor('moduleA');
-  const rb = $('#resumeB'); if (rb) rb.textContent = resumeTextFor('moduleB');
+  if (hn) hn.textContent = hs.stageName;
+  const ocl = $('#openCatalogLabel'); if (ocl) ocl.textContent = `${hs.stageName} · ${hs.parts.length} 个部分`;
+  const ra = $('#resumeA'); if (ra) ra.textContent = resumeTextFor(moduleScopeFor(hs.stageId, 'A'));
+  const rb = $('#resumeB'); if (rb) rb.textContent = resumeTextFor(moduleScopeFor(hs.stageId, 'B'));
   const hm = $('#homeCourseMeta');
-  if (hm) hm.innerHTML = `速练 ${st.aOnly} 条 · 精练 ${st.bOnly} 条<br>课程版本 ${escapeHtml(S.stage.courseVersion)}（索引 v${escapeHtml(S.stage.indexVersion)}）`;
+  if (hm) hm.innerHTML = `速练 ${st.aOnly} 条 · 精练 ${st.bOnly} 条<br>课程版本 ${escapeHtml(hs.courseVersion)}（索引 v${escapeHtml(hs.indexVersion)}）`;
   const last = readLastScope();
-  const scopeId = (last && last.scopeId) ? last.scopeId : 'moduleB';
+  const scopeId = (last && last.scopeId) ? last.scopeId : moduleScopeFor(hs.stageId, 'B');
   const list = S.scopes[scopeId] || [];
   const pos = readPracticePos();
   const targetId = (last && last.id) || pos[scopeId];
@@ -402,59 +439,67 @@ function renderHome() {
   const ctitle = $('#continueTitle'), csub = $('#continueSub'), cprog = $('#continueProgress');
   if (ctitle) ctitle.textContent = scopeIsSpeed(scopeId) ? '英语速练' : (scopeId === 'samples' ? '阶段 2/3 验收样本' : '英语精练');
   const curIt = idx >= 0 ? list[idx] : null;
-  const scopeShow = curIt && (scopeId === 'moduleA' || scopeId === 'moduleB')
-    ? `第一阶段 · 第${curIt.part}部分 · ${curIt.partTitle || ''}`
-    : CoreLogic.scopeLabel(scopeId, S.stage.parts);
+  const scopeShow = curIt && scopeIsModule(scopeId)
+    ? `${scopeStage(scopeId).stageName} · 第${curIt.part}部分 · ${curIt.partTitle || ''}`
+    : scopeLabelOf(scopeId);
   if (csub) csub.textContent = idx >= 0 ? `${scopeShow} · 上次第 ${idx + 1} / ${list.length} 条` : `${scopeShow} · 尚未开始`;
   if (cprog) cprog.style.width = idx >= 0 && list.length ? `${((idx + 1) / list.length * 100).toFixed(1)}%` : '0%';
+  const pb = $('#enterRadio'); // refresh quick pill not needed
   updateOfflineHomeUI();
 }
-function partOfflineInfo(part) {
-  const s = OFFLINE.status;
+function partOfflineInfo(part, stageId) {
+  const sid = stageId || S.homeStageId || 'stage1';
+  const s = offlineStageStatus(sid);
   if (!s || !s.supported) return { text: '离线不可用', cls: 'warn', complete: false };
   const p = s.parts && s.parts[part];
   if (!p) return { text: '离线未知', cls: '', complete: false };
-  const job = offlineJobForPart(part);
+  const job = offlineJobForPart(part, sid);
   if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false };
   if (p.complete) return { text: '已下载', cls: 'ok', complete: true };
   return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false };
 }
 let partsQuery = '';
 function lastPracticePartNo() {
+  const hs = homeStage(); const sid = hs ? hs.stageId : 'stage1';
   const last = readLastScope(); const pos = readPracticePos();
   const scopeId = last && last.scopeId;
-  if (scopeId && S.scopes[scopeId]) {
+  if (scopeId && S.scopes[scopeId] && CoreLogic.stageIdOfScope(scopeId) === sid) {
     const id = (last && last.id) || pos[scopeId];
     const it = S.scopes[scopeId].find(x => x.id === id);
     if (it) return it.part;
   }
-  const it2 = (S.scopes.moduleB || []).find(x => x.id === pos.moduleB) || (S.scopes.moduleA || []).find(x => x.id === pos.moduleA);
+  const scB = moduleScopeFor(sid, 'B'), scA = moduleScopeFor(sid, 'A');
+  const it2 = (S.scopes[scB] || []).find(x => x.id === pos[scB]) || (S.scopes[scA] || []).find(x => x.id === pos[scA]);
   return it2 ? it2.part : null;
 }
 function renderPartsList() {
-  const el = $('#partsList'); if (!el || !S.stage) return;
-  const pc = $('#partsCount'); if (pc) pc.textContent = `共 ${S.stage.stats.total} 条`;
-  const note = $('#partsOfflineNote'); if (note) note.textContent = offlineHomeSummaryText();
+  const el = $('#partsList'); if (!el) return;
+  const hs = homeStage(); if (!hs) return;
+  const sid = hs.stageId, snum = stageNumOf(sid);
+  const pc = $('#partsCount'); if (pc) pc.textContent = `共 ${hs.stats.total} 条`;
+  const pst = $('#partsStageTitle'); if (pst) pst.textContent = `${hs.stageName} · ${hs.parts.length} 个部分`;
+  const note = $('#partsOfflineNote'); if (note) note.textContent = offlineHomeSummaryText(sid);
+  const dq = $('#downloadStageQuickBtn'); if (dq) dq.textContent = `⬇ 下载整个${hs.stageName}离线包`;
   const q = String(partsQuery || '').trim().toLowerCase();
   const m = /^(?:1-)?(\d+)$/.exec(q);
   const filterNo = m ? Number(m[1]) : null;
   const lastPart = lastPracticePartNo();
-  const parts = S.stage.parts.filter(p => !q || p.title.toLowerCase().includes(q) || String(p.part) === q || (filterNo !== null && p.part === filterNo));
+  const parts = hs.parts.filter(p => !q || p.title.toLowerCase().includes(q) || String(p.part) === q || (filterNo !== null && p.part === filterNo));
   if (!parts.length) { el.innerHTML = '<div class="note" style="padding:16px">没有匹配的部分；试试课程主题或编号，如 6。</div>'; return; }
   el.innerHTML = parts.map(p => {
-    const off = partOfflineInfo(p.part);
-    const job = offlineJobForPart(p.part);
+    const off = partOfflineInfo(p.part, sid);
+    const job = offlineJobForPart(p.part, sid);
     return `<div class="part-card${p.part === lastPart ? ' focus' : ''}" data-part="${p.part}">
       <div class="part-head">
-        <button class="part-title" data-act="catalog" data-part="${p.part}">第${p.part}部分 · ${escapeHtml(p.title)}${p.part === lastPart ? ' <span class="part-badge ok" style="margin-left:6px">上次学习</span>' : ''}</button>
+        <button class="part-title" data-act="catalog" data-part="${p.part}" data-stage="${sid}">第${p.part}部分 · ${escapeHtml(p.title)}${p.part === lastPart ? ' <span class="part-badge ok" style="margin-left:6px">上次学习</span>' : ''}</button>
         <span class="part-badge ${off.cls}" data-part-badge="${p.part}">${escapeHtml(off.text)}</span>
       </div>
       <div class="part-counts">共 ${p.total} 条 · 速练 ${p.aOnly} 条 · 精练 ${p.bOnly} 条</div>
       <div class="part-actions">
-        <button class="btn" data-act="practice-A" data-part="${p.part}"${p.aOnly ? '' : ' disabled'}>⚡ 速练 (${p.aOnly})</button>
-        <button class="btn" data-act="practice-B" data-part="${p.part}"${p.bOnly ? '' : ' disabled'}>🎧 精练 (${p.bOnly})</button>
-        <button class="btn" data-act="radio" data-part="${p.part}">🎧 随身听</button>
-        <button class="btn" data-act="${job ? 'queued' : (off.complete ? 'del-part' : 'dl-part')}" data-part="${p.part}"${job ? ' disabled' : ''}>${job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线'))}</button>
+        <button class="btn" data-act="practice-A" data-part="${p.part}" data-stage="${sid}"${p.aOnly ? '' : ' disabled'}>⚡ 速练 (${p.aOnly})</button>
+        <button class="btn" data-act="practice-B" data-part="${p.part}" data-stage="${sid}"${p.bOnly ? '' : ' disabled'}>🎧 精练 (${p.bOnly})</button>
+        <button class="btn" data-act="radio" data-part="${p.part}" data-stage="${sid}">🎧 随身听</button>
+        <button class="btn" data-act="${job ? 'queued' : (off.complete ? 'del-part' : 'dl-part')}" data-part="${p.part}" data-stage="${sid}"${job ? ' disabled' : ''}>${job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线'))}</button>
       </div>
     </div>`;
   }).join('');
@@ -463,15 +508,16 @@ function bindPartsEvents() {
   $('#partsList').addEventListener('click', async e => {
     const b = e.target.closest && e.target.closest('[data-act]'); if (!b) return;
     const act = b.dataset.act, part = Number(b.dataset.part);
-    if (act === 'catalog') openCatalog(part);
-    else if (act === 'practice-A') { S.backTarget = null; openPractice('part-' + part + '-A'); }
-    else if (act === 'practice-B') { S.backTarget = null; openPractice('part-' + part + '-B'); }
-    else if (act === 'radio') openRadio('part-' + part, { explicitPart: true });
-    else if (act === 'dl-part') enqueuePart(part);
-    else if (act === 'del-part') await deletePart(part);
+    const stageId = b.dataset.stage || S.homeStageId || 'stage1';
+    if (act === 'catalog') openCatalog(part, stageId);
+    else if (act === 'practice-A') { S.backTarget = null; openPractice(partScopeFor(stageId, part, 'A')); }
+    else if (act === 'practice-B') { S.backTarget = null; openPractice(partScopeFor(stageId, part, 'B')); }
+    else if (act === 'radio') openRadio(partScopeFor(stageId, part), { explicitPart: true });
+    else if (act === 'dl-part') enqueuePart(part, stageId);
+    else if (act === 'del-part') await deletePart(part, stageId);
   });
   const dq = $('#downloadStageQuickBtn');
-  if (dq) dq.addEventListener('click', () => enqueueAll());
+  if (dq) dq.addEventListener('click', () => { const hs = homeStage(); enqueueAll(hs ? hs.stageId : 'stage1'); });
   const ps = $('#partsSearch');
   if (ps) ps.addEventListener('input', e => { partsQuery = e.target.value || ''; renderPartsList(); });
   const lb = $('#partsLocateBtn');
@@ -488,8 +534,9 @@ function bindPartsEvents() {
 }
 
 /* ---------- 课程目录 ---------- */
-function openCatalog(part) {
+function openCatalog(part, stageId) {
   stopAudio(); try { recAudio.pause(); } catch (e) {}
+  S.catalogStageId = stageId || S.homeStageId || 'stage1';
   S.catalogPart = part; S.catalogFilter = 'all'; S.catalogQuery = '';
   const si = $('#catalogSearch'); if (si) si.value = '';
   setView('catalog');
@@ -497,13 +544,16 @@ function openCatalog(part) {
 }
 function renderCatalog() {
   const part = S.catalogPart;
-  const p = S.stage.parts.find(x => x.part === part);
-  const all = S.stage.items.filter(x => x.part === part);
+  const cs = stageById(S.catalogStageId || S.homeStageId);
+  if (!cs) return;
+  const p = cs.parts.find(x => x.part === part);
+  const all = cs.items.filter(x => x.part === part);
   const list = CoreLogic.filterCatalog(all, { module: S.catalogFilter, query: S.catalogQuery });
   $('#catalogTitle').textContent = `第${part}部分 · ${p ? p.title : ''}`;
+  const catSub = $('#appSub'); if (catSub) catSub.textContent = `${cs.stageName} · 第${part}部分`;
   $('#catalogCount').textContent = `${list.length} / ${all.length} 条`;
   $$('#catalogFilter .state').forEach(b => b.classList.toggle('on', b.dataset.mod === S.catalogFilter));
-  const pa = S.scopes['part-' + part + '-A'] || [], pb = S.scopes['part-' + part + '-B'] || [];
+  const pa = S.scopes[partScopeFor(cs.stageId, part, 'A')] || [], pb = S.scopes[partScopeFor(cs.stageId, part, 'B')] || [];
   const ca = $('#catalogPracticeA'), cb = $('#catalogPracticeB');
   ca.textContent = `⚡ 速练本部分 (${pa.length})`; ca.disabled = !pa.length;
   cb.textContent = `🎧 精练本部分 (${pb.length})`; cb.disabled = !pb.length;
@@ -518,7 +568,7 @@ function renderCatalog() {
         <span>${it.id}</span><span>${escapeHtml(RAW_TYPE[it.rawType] || it.rawType)}</span><span>${it.wc} 词</span><span>${itemDuration(it).toFixed(2)}s</span>
       </div>
       <div class="cat-btns">
-        <button class="btn" data-act="play" data-res="${escapeHtml(englishResIdFor(it))}">▶ 听美音</button>
+        <button class="btn" data-act="play" data-res="${escapeHtml(itemAudioResId(it, 'en') || '')}">▶ 听美音</button>
         <button class="btn" data-act="train" data-id="${escapeHtml(it.id)}">练这句</button>
       </div>
     </div>`;
@@ -536,9 +586,9 @@ function bindCatalogEvents() {
     const b = e.target.closest('.state'); if (!b) return;
     S.catalogFilter = b.dataset.mod || 'all'; renderCatalog();
   });
-  $('#catalogPracticeA').addEventListener('click', () => { if (S.catalogPart) { S.backTarget = { view: 'catalog', part: S.catalogPart }; openPractice('part-' + S.catalogPart + '-A'); } });
-  $('#catalogPracticeB').addEventListener('click', () => { if (S.catalogPart) { S.backTarget = { view: 'catalog', part: S.catalogPart }; openPractice('part-' + S.catalogPart + '-B'); } });
-  $('#catalogRadio').addEventListener('click', () => { if (S.catalogPart) openRadio('part-' + S.catalogPart, { explicitPart: true }); });
+  $('#catalogPracticeA').addEventListener('click', () => { if (S.catalogPart) { const sid = S.catalogStageId || S.homeStageId; S.backTarget = { view: 'catalog', part: S.catalogPart, stageId: sid }; openPractice(partScopeFor(sid, S.catalogPart, 'A')); } });
+  $('#catalogPracticeB').addEventListener('click', () => { if (S.catalogPart) { const sid = S.catalogStageId || S.homeStageId; S.backTarget = { view: 'catalog', part: S.catalogPart, stageId: sid }; openPractice(partScopeFor(sid, S.catalogPart, 'B')); } });
+  $('#catalogRadio').addEventListener('click', () => { if (S.catalogPart) openRadio(partScopeFor(S.catalogStageId || S.homeStageId, S.catalogPart), { explicitPart: true }); });
   $('#catalogOffline').addEventListener('click', () => openOffline());
   $('#catalogBackParts').addEventListener('click', openParts);
   $('#catalogList').addEventListener('click', e => {
@@ -550,8 +600,9 @@ function bindCatalogEvents() {
       stopPreview(); previewAudio.src = audioSrcFor(file); previewAudio.playbackRate = 1; previewRes = resId;
       b.textContent = '⏸ 停止'; b.classList.add('primary'); previewAudio.onended = () => stopPreview(); previewAudio.play().catch(() => stopPreview());
     } else if (act === 'train') {
-      const id = b.dataset.id; S.backTarget = { view: 'catalog', part: S.catalogPart };
-      openPractice('part-' + S.catalogPart, id);
+      const id = b.dataset.id; const sid = S.catalogStageId || S.homeStageId;
+      S.backTarget = { view: 'catalog', part: S.catalogPart, stageId: sid };
+      openPractice(partScopeFor(sid, S.catalogPart), id);
     }
   });
 }
@@ -700,9 +751,10 @@ function renderItem(opts) {
   $('#idxText').textContent = `${idx + 1} / ${total}`;
   const sl = $('#practiceScopeLabel');
   if (sl) {
-    const baseLabel = (S.practice.scopeId === 'moduleA' || S.practice.scopeId === 'moduleB')
-      ? `第一阶段 · 第${item.part}部分 · ${item.partTitle || ''}`
-      : CoreLogic.scopeLabel(S.practice.scopeId, S.stage.parts);
+    const st = scopeStage(S.practice.scopeId);
+    const baseLabel = scopeIsModule(S.practice.scopeId)
+      ? `${st ? st.stageName + ' · ' : ''}第${item.part}部分 · ${item.partTitle || ''}`
+      : scopeLabelOf(S.practice.scopeId);
     sl.textContent = baseLabel + (S.practice.diffFilter !== 'all' ? ` · ${S.practice.diffFilter === 'none' ? '未分级' : DIFF_LABEL[S.practice.diffFilter]}` : '') + (S.practice.isSpeed ? ` · ${S.practice.direction === 'zh2en' ? '听中想英' : '听英想中'}` : '');
   }
   const pf = $('#practiceProgress'); if (pf) pf.style.width = `${total ? ((idx + 1) / total * 100).toFixed(1) : 0}%`;
@@ -868,7 +920,7 @@ function bindPracticeEvents() {
   $('#courseSwitcher').addEventListener('click', e => { if (e.target.id === 'courseSwitcher') $('#courseSwitcher').hidden = true; });
   $('#switcherList').addEventListener('click', e => {
     const b = e.target.closest('[data-swpart]'); if (!b) return;
-    switchPracticeToPart(Number(b.dataset.swpart));
+    switchPracticeToPart(Number(b.dataset.swpart), b.dataset.swstage || null);
   });
   document.addEventListener('click', e => {
     const sz = e.target.closest('[data-uisize]'); if (sz) { setUiSize(sz.dataset.uisize); return; }
@@ -879,48 +931,61 @@ function bindPracticeEvents() {
 function openCourseSwitcher() {
   if (!S.practice.items.length) return;
   const it = S.practice.items[S.practice.idx];
-  const isPartScope = /^part-\d+/.test(S.practice.scopeId || '');
+  const isPartScope = scopeIsPart(S.practice.scopeId || '');
   const note = $('#switcherScopeNote');
-  if (note) note.textContent = (isPartScope ? '仅本部分范围' : '整阶段连续范围') + `（${S.practice.isSpeed ? '英语速练' : '英语精练'}）· 切换保持当前模式` + (isPartScope ? '与仅本部分范围' : '，不缩小整阶段范围');
-  const parts = (S.stage ? S.stage.parts : []).slice().sort((a, b) => a.part - b.part);
+  if (note) note.textContent = (isPartScope ? '仅本部分范围' : '整阶段连续范围') + `（${S.practice.isSpeed ? '英语速练' : '英语精练'}）· 切换保持当前模式` + (isPartScope ? '与仅本部分范围' : '，不缩小整阶段范围') + '；可跨阶段切换';
   const mode = S.practice.isSpeed ? 'A' : 'B';
   const saved = readPracticePos();
-  $('#switcherList').innerHTML = parts.map(p => {
-    const cur = it && p.part === it.part;
-    const scopeKey = 'part-' + p.part + '-' + mode;
-    const items = S.scopes[scopeKey] || [];
-    const posId = saved[scopeKey];
-    const pi = posId ? items.findIndex(x => x.id === posId) : -1;
-    const cnt = S.practice.isSpeed ? p.aOnly : p.bOnly;
-    return `<button class="switcher-row ${cur ? 'on' : ''}" data-swpart="${p.part}" ${cnt ? '' : 'disabled'}>
-      <span class="sw-no">${String(p.part).padStart(2, '0')}</span>
-      <span class="sw-body"><span class="sw-title">${escapeHtml(p.title)}</span><span class="sw-sub">${S.practice.isSpeed ? '速练' : '精练'} ${cnt} 条${pi >= 0 ? ` · 上次第 ${pi + 1} 条` : ''}</span></span>
-      <span class="sw-arrow">${cur ? '✓' : '›'}</span></button>`;
-  }).join('');
+  let html = '';
+  S.stages.forEach(st => {
+    const parts = (st.parts || []).slice().sort((a, b) => a.part - b.part);
+    html += `<div class="note" style="margin:10px 2px 4px;font-weight:700">${escapeHtml(st.stageName)} · ${parts.length} 个部分</div>`;
+    html += parts.map(p => {
+      const cur = it && it.stageId === st.stageId && p.part === it.part;
+      const scopeKey = partScopeFor(st.stageId, p.part, mode);
+      const items = S.scopes[scopeKey] || [];
+      const posId = saved[scopeKey];
+      const pi = posId ? items.findIndex(x => x.id === posId) : -1;
+      const cnt = S.practice.isSpeed ? p.aOnly : p.bOnly;
+      return `<button class="switcher-row ${cur ? 'on' : ''}" data-swpart="${p.part}" data-swstage="${st.stageId}" ${cnt ? '' : 'disabled'}>
+        <span class="sw-no">${String(p.part).padStart(2, '0')}</span>
+        <span class="sw-body"><span class="sw-title">${escapeHtml(p.title)}</span><span class="sw-sub">${S.practice.isSpeed ? '速练' : '精练'} ${cnt} 条${pi >= 0 ? ` · 上次第 ${pi + 1} 条` : ''}</span></span>
+        <span class="sw-arrow">${cur ? '✓' : '›'}</span></button>`;
+    }).join('');
+  });
+  $('#switcherList').innerHTML = html;
   closeAllPanels(); $('#courseSwitcher').hidden = false;
 }
-function switchPracticeToPart(partNo) {
+function switchPracticeToPart(partNo, targetStageId) {
   const isSpeed = S.practice.isSpeed;
   const mode = isSpeed ? 'A' : 'B';
   const curScope = S.practice.scopeId || '';
-  const isPartScope = /^part-\d+/.test(curScope);
-  const items = S.practice.items;
+  const curStageId = scopeStageId(curScope) || S.homeStageId || 'stage1';
+  const targetStage = targetStageId || curStageId;
   const pos = readPracticePos();
+  const targetStageObj = stageById(targetStage);
   let targetScope = curScope, startId = null;
-  const partKey = 'part-' + partNo + '-' + mode;
-  if (isPartScope) {
+  const partKey = partScopeFor(targetStage, partNo, mode);
+  if (scopeIsPart(curScope)) {
     targetScope = partKey;
     const list = S.scopes[targetScope] || [];
     if (!list.length) { toast('该部分暂无此类型内容'); return; }
     startId = pos[targetScope] || (list[0] && list[0].id);
-  } else {
+  } else if (scopeIsModule(curScope)) {
+    targetScope = moduleScopeFor(targetStage, mode);
+    const items = S.scopes[targetScope] || [];
     const savedId = pos[partKey];
     if (savedId && items.some(x => x.id === savedId)) startId = savedId;
-    else { const first = items.find(x => x.part === partNo); if (!first) { toast('当前范围该部分没有可用内容'); return; } startId = first.id; }
+    else { const first = items.find(x => x.stageId === targetStage && x.part === partNo); if (!first) { toast('当前范围该部分没有可用内容'); return; } startId = first.id; }
+  } else {
+    targetScope = partKey;
+    const list = S.scopes[targetScope] || [];
+    if (!list.length) { toast('该部分暂无此类型内容'); return; }
+    startId = pos[targetScope] || (list[0] && list[0].id);
   }
   $('#courseSwitcher').hidden = true;
   openPractice(targetScope, startId);
-  toast(`已切换到第${partNo}部分（仍为${isSpeed ? '英语速练' : '英语精练'}）`);
+  toast(`已切换到${targetStageObj ? targetStageObj.stageName + ' ' : ''}第${partNo}部分（仍为${isSpeed ? '英语速练' : '英语精练'}）`);
 }
 function openPracticeSettings() { renderSettingsUI(); $('#practiceSettingsPanel').hidden = false; }
 function renderSettingsUI() {
@@ -931,15 +996,17 @@ function renderSettingsUI() {
   $$('[data-uitheme]').forEach(b => b.classList.toggle('on', b.dataset.uitheme === S.ui.theme));
   const sw = $('#speedDirWrap'); if (sw) sw.hidden = !p.isSpeed;
   const note = $('#practiceSettingsNote');
-  if (note) note.textContent = `当前范围：${CoreLogic.scopeLabel(p.scopeId, S.stage.parts)} · 难度筛选：${p.diffFilter === 'all' ? '全部' : p.diffFilter === 'none' ? '未分级' : DIFF_LABEL[p.diffFilter]}。难度标记立即保存，不会打断当前播放或当前队列。`;
+  if (note) note.textContent = `当前范围：${scopeLabelOf(p.scopeId)} · 难度筛选：${p.diffFilter === 'all' ? '全部' : p.diffFilter === 'none' ? '未分级' : DIFF_LABEL[p.diffFilter]}。难度标记立即保存，不会打断当前播放或当前队列。`;
   const rateSel = $('#practiceRate'); if (rateSel) rateSel.value = String(getPracticeRate());
 }
 
 /* ---------- 记录 / 导出导入 / 旧记录迁移预览 ---------- */
 async function buildBackup() {
   const records = await allRecords();
+  const s1 = stageById('stage1');
   return CoreLogic.exportBackup(records, readPracticePos(), readRadioStates(), {
-    appVersion: APP_VERSION, courseVersion: S.stage ? S.stage.courseVersion : '', indexVersion: S.stage ? S.stage.indexVersion : null,
+    appVersion: APP_VERSION, courseVersion: s1 ? s1.courseVersion : '', indexVersion: s1 ? s1.indexVersion : null,
+    stages: S.stages.map(x => ({ stageId: x.stageId, stageName: x.stageName, courseVersion: x.courseVersion, indexVersion: x.indexVersion, total: x.stats.total })),
   });
 }
 async function openRecords() {
@@ -1053,21 +1120,30 @@ const R = {
 };
 function readRadioStates() { const v = readJsonLS(LS_RADIO_STATES, {}); return (v && typeof v === 'object' && !Array.isArray(v)) ? v : {}; }
 function writeRadioStates(m) { writeJsonLS(LS_RADIO_STATES, m); }
-function radioOrderedPartItems(partNo) {
-  const list = (S.stage ? S.stage.items : []).filter(it => it.part === partNo)
+function radioOrderedPartItems(stage, partNo) {
+  const st = stage && stage.items ? stage : stageById('stage1');
+  const list = (st ? st.items : []).filter(it => it.part === partNo)
     .slice().sort((a, b) => ((a.order || 0) - (b.order || 0)) || String(a.id).localeCompare(String(b.id)));
   const a = list.filter(it => it.module === 'A' || it.module === 'AB');
   const b = list.filter(it => it.module === 'B' || it.module === 'AB');
   return a.concat(b);
 }
+function radioWholeStageItems(stageId) {
+  const st = stageById(stageId); const out = [];
+  if (!st) return out;
+  (st.parts || []).slice().sort((a, b) => a.part - b.part).forEach(p => { radioOrderedPartItems(st, p.part).forEach(it => out.push(it)); });
+  return out;
+}
 function buildRadioBaseItems(scopeId) {
-  if (!S.stage) return [];
-  if (scopeId === 'stage1') {
+  if (!S.stages.length) return [];
+  if (scopeId === 'all') {
     const out = [];
-    (S.stage.parts || []).slice().sort((a, b) => (a.part - b.part)).forEach(p => { radioOrderedPartItems(p.part).forEach(it => out.push(it)); });
+    S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => { radioWholeStageItems(st.stageId).forEach(it => out.push(it)); });
     return out;
   }
-  if (/^part-(\d+)$/.test(scopeId)) return radioOrderedPartItems(Number(scopeId.split('-')[1]));
+  if (/^stage[1-8]$/.test(scopeId || '')) return radioWholeStageItems(scopeId);
+  const pm = /^(?:stage[1-8]-)?part-(\d+)$/.exec(scopeId || '');
+  if (pm) return radioOrderedPartItems(scopeStage(scopeId), Number(pm[1]));
   return (S.scopes[scopeId] || []).slice();
 }
 function radioMatches(it) {
@@ -1079,16 +1155,21 @@ function radioMatches(it) {
 }
 function radioCurrentItem() { return R.items[R.idx] || null; }
 function radioScopeIds() {
-  const out = ['stage1', 'moduleA', 'moduleB'];
-  (S.stage ? S.stage.parts : []).forEach(p => out.push('part-' + p.part));
+  const out = ['all'];
+  S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => out.push(st.stageId));
+  S.stages.forEach(st => ['A', 'B'].forEach(m => { const k = moduleScopeFor(st.stageId, m); if (S.scopes[k]) out.push(k); }));
+  S.stages.forEach(st => (st.parts || []).slice().sort((a, b) => a.part - b.part).forEach(p => out.push(partScopeFor(st.stageId, p.part))));
   out.push('samples');
   return out;
 }
 function radioPopulateScopes() {
   const sel = $('#radioScope'); if (!sel) return;
   sel.innerHTML = radioScopeIds().map(id => {
-    const n = (S.scopes[id] || []).length;
-    const label = id === 'stage1' ? `整个第一阶段 (${n})` : id === 'moduleA' ? `英语速练 A (${n})` : id === 'moduleB' ? `英语精练 B (${n})` : CoreLogic.scopeLabel(id, S.stage.parts) + ` (${n})`;
+    const n = id === 'all' ? buildRadioBaseItems('all').length : (S.scopes[id] || []).length;
+    let label;
+    if (id === 'all') label = `全部阶段 (${n})`;
+    else if (id === 'samples') label = `阶段 2/3 验收样本 (${n})`;
+    else label = scopeLabelOf(id) + ` (${n})`;
     return `<option value="${id}">${escapeHtml(label)}</option>`;
   }).join('');
 }
@@ -1188,7 +1269,7 @@ function radioNormalizeAfterFilter(preferPartOf) {
 }
 function loadRadioScope(scopeId, diffFilter, opts) {
   opts = opts || {};
-  if (!scopeId || !S.scopes[scopeId]) scopeId = 'stage1';
+  if (!scopeId || !S.scopes[scopeId]) scopeId = S.scopes['all'] ? 'all' : 'stage1';
   if (opts.diffFilter !== undefined) R.diffFilter = opts.diffFilter;
   else if (diffFilter !== undefined) R.diffFilter = diffFilter;
   R.scopeId = scopeId;
@@ -1354,10 +1435,13 @@ function radioShowResume() {
       idx = filt.findIndex(x => x.id === s.itemId); total = filt.length;
     } else idx = target;
   }
-  const part = base[target >= 0 ? target : 0] ? base[target >= 0 ? target : 0].part : null;
-  const pTitle = part && S.stage ? ((S.stage.parts.find(p => p.part === part) || {}).title || '') : '';
+  const baseItem = base[target >= 0 ? target : 0] || null;
+  const part = baseItem ? baseItem.part : null;
+  const bStage = baseItem ? stageById(baseItem.stageId) : null;
+  const pTitle = part && bStage ? ((bStage.parts.find(p => p.part === part) || {}).title || '') : '';
   const txt = $('#resumeText');
-  txt.textContent = `上次：${CoreLogic.scopeLabel(s.scopeId || 'stage1', S.stage.parts)}${part ? ' · 第' + part + '部分' + (pTitle ? ' · ' + pTitle : '') : ''} · 第 ${Math.max(1, idx + 1)} / ${Math.max(1, total)} 条 · ${RADIO_METHOD_NAMES[s.method] || '顺序播放'} · ${RADIO_MODE_NAMES[s.mode] || s.mode} · ${Number(s.rate || 1).toFixed(1)}×${s.status === 'ended' ? ' · 已播完最后一课' : ''}`;
+  const scopeSaved = s.scopeId && S.scopes[s.scopeId] ? s.scopeId : (S.scopes['all'] ? 'all' : 'stage1');
+  txt.textContent = `上次：${scopeLabelOf(scopeSaved)}${part ? ' · ' + (bStage ? bStage.stageName + ' ' : '') + '第' + part + '部分' + (pTitle ? ' · ' + pTitle : '') : ''} · 第 ${Math.max(1, idx + 1)} / ${Math.max(1, total)} 条 · ${RADIO_METHOD_NAMES[s.method] || '顺序播放'} · ${RADIO_MODE_NAMES[s.mode] || s.mode} · ${Number(s.rate || 1).toFixed(1)}×${s.status === 'ended' ? ' · 已播完最后一课' : ''}`;
   const btn = $('#resumeBtn'); btn.hidden = false; btn.textContent = s.status === 'ended' ? '↻ 从头开始' : '▶ 继续上次';
   box.hidden = false;
 }
@@ -1387,7 +1471,8 @@ function radioRender() {
   const it = radioCurrentItem();
   const total = R.items.length;
   radioRenderImmersion();
-  $('#radioScopeLabel').textContent = it ? `${CoreLogic.scopeLabel(it.stageId === 'stage1' ? (R.scopeId.startsWith('part-') ? R.scopeId : 'stage1') : R.scopeId, S.stage.parts)} · 第${it.part}部分` : CoreLogic.scopeLabel(R.scopeId, S.stage ? S.stage.parts : []);
+  const rStage = it ? stageById(it.stageId) : null;
+  $('#radioScopeLabel').textContent = it ? `${rStage ? rStage.stageName : ''} · 第${it.part}部分` : scopeLabelOf(R.scopeId);
   $('#radioIdx').textContent = R.emptyPrompt ? '0 / 0' : `${total ? R.idx + 1 : 0} / ${total}`;
   const pf = $('#radioProgressFill'); if (pf) pf.style.width = `${total && !R.emptyPrompt ? ((R.idx + 1) / total * 100).toFixed(1) : 0}%`;
   const eb = $('#radioEmptyBox'); if (eb) eb.hidden = !R.emptyPrompt;
@@ -1395,12 +1480,12 @@ function radioRender() {
     $('#radioText').textContent = ''; $('#radioZh').textContent = '';
     const et = $('#radioEmptyText'); if (et) et.textContent = R.method === 'part_loop' ? '当前部分没有符合筛选条件的内容' : '当前范围没有符合筛选条件的内容';
   } else {
-    const title = it ? ((S.stage.parts.find(p => p.part === it.part) || {}).title || '') : '';
+    const title = it ? (((stageById(it.stageId) || {}).parts || []).find(p => p.part === it.part) || {}).title || '' : '';
     $('#radioText').textContent = it ? it.text : '';
     $('#radioZh').textContent = it ? (it.zh || '') : '';
     $('#radioText').classList.toggle('hidden-text', !R.showEn);
     $('#radioZh').classList.toggle('hidden-text', !R.showZh);
-    if (it && title) $('#radioScopeLabel').textContent = `第${it.part}部分 · ${title}`;
+    if (it) $('#radioScopeLabel').textContent = `${it.stageName || (rStage ? rStage.stageName : '')} · 第${it.part}部分${title ? ' · ' + title : ''}`;
   }
   const modeLabel = R.mode === 'pure_en' ? '纯英文'
     : R.mode === 'en_zh_en' ? `英中英(英${R.enTimes}遍)` : R.mode === 'en_pause_en' ? `英停英(英${R.enPauseTimes}遍)` : '中停英';
@@ -1443,7 +1528,7 @@ function radioApplyState(s, opts) {
   opts = opts || {};
   if (!s) return;
   radioApplyPrefs(Object.assign({}, s, { _fromState: true }));
-  R.scopeId = s.scopeId && S.scopes[s.scopeId] ? s.scopeId : 'stage1';
+  R.scopeId = s.scopeId && S.scopes[s.scopeId] ? s.scopeId : (S.scopes['all'] ? 'all' : 'stage1');
   R.diffFilter = ['all','none','easy','normal','hard'].indexOf(s.diffFilter) >= 0 ? s.diffFilter : 'all';
   R.allItems = buildRadioBaseItems(R.scopeId);
   R.items = R.allItems.filter(radioMatches);
@@ -1468,8 +1553,8 @@ function radioApplyState(s, opts) {
 function radioSelectPart(scopeId) { loadRadioScope(scopeId, R.diffFilter, {}); radioRender(); }
 function openRadio(scopeId, opts) {
   opts = opts || {};
-  scopeId = scopeId || 'stage1';
-  if (!S.scopes[scopeId]) scopeId = 'stage1';
+  scopeId = scopeId || (S.scopes['all'] ? 'all' : 'stage1');
+  if (!S.scopes[scopeId]) scopeId = S.scopes['all'] ? 'all' : 'stage1';
   stopPreview(); stopAudio(); try { recAudio.pause(); } catch (e) {}
   if (recorder && recorder.state === 'recording') stopRec();
   R.immersive = false; R.playing = false; R.status = 'idle'; R.sessionStarted = false; R.showResume = false; R.emptyPrompt = false;
@@ -1480,10 +1565,10 @@ function openRadio(scopeId, opts) {
   const screen = $('#screen'); if (screen) screen.dataset.page = 'radio';
   radioLoadPrefs();
   const gs = currentRadioSavedState();
-  const allowResume = scopeId === 'stage1' && !opts.explicitPart && !opts.noResume;
+  const allowResume = (scopeId === 'all' || scopeId === 'stage1') && !opts.explicitPart && !opts.noResume;
   if (allowResume && gs) {
     radioApplyPrefs(Object.assign({}, gs, { _fromState: true }));
-    R.scopeId = gs.scopeId && S.scopes[gs.scopeId] ? gs.scopeId : 'stage1';
+    R.scopeId = gs.scopeId && S.scopes[gs.scopeId] ? gs.scopeId : (S.scopes['all'] ? 'all' : 'stage1');
     R.diffFilter = ['all','none','easy','normal','hard'].indexOf(gs.diffFilter) >= 0 ? gs.diffFilter : 'all';
     R.allItems = buildRadioBaseItems(R.scopeId);
     R.items = R.allItems.filter(radioMatches);
@@ -1591,7 +1676,7 @@ function radioSetDifficulty(diff, silent) {
 }
 function bindRadioEvents() {
   radioLoadPrefs();
-  $('#enterRadio').addEventListener('click', () => openRadio('stage1'));
+  $('#enterRadio').addEventListener('click', () => openRadio('all'));
   $('#closeRadio').addEventListener('click', closeRadio);
   $('#radioSettingsBtn').addEventListener('click', radioSettingsOpen);
   $('#radioCourseTrigger').addEventListener('click', radioSettingsOpen);
@@ -1856,7 +1941,7 @@ function dictSelectCell(i) {
 }
 function dictOpen() {
   if (!S.practice.items.length) return;
-  if (R.playing) { radioStop(); if (R.sessionActive) radioSaveState('paused'); radioRender(); }
+  if (R.playing) { radioStop(); R.status = 'paused'; if (R.sessionStarted) radioSaveGlobal('paused'); radioRender(); }
   stopAudio(); try { recAudio.pause(); } catch (e) {}
   if (recorder && recorder.state === 'recording') stopRec();
   D.open = true; D.rate = 1;
@@ -1917,65 +2002,80 @@ function bindDictEvents() {
   }));
 }
 
-/* ---------- 离线资源 V3（按声音管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
-const OFFLINE = { status: null, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null };
+/* ---------- 离线资源 V3（按声音/阶段管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
+const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null };
 function offlineSupported() { return ('caches' in window); }
 function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
-function partResourceIds(part, voiceIds) {
-  const p = S.stage && S.stage.parts.find(x => x.part === Number(part));
+function entryStageId(e) { return Number(e && e.stageId) || 1; }
+function partResourceIds(part, stageId, voiceIds) {
+  const st = stageById(stageId || S.homeStageId || 'stage1');
+  const p = st && st.parts.find(x => x.part === Number(part));
   if (!p) return [];
   const out = [], seen = {};
   (p.enResIds || []).concat(p.zhResIds || []).forEach(id => { if (id && !seen[id]) { seen[id] = true; out.push(id); } });
   return out;
 }
-function allStageResourceIds(voiceIds) {
+function allStageResourceIds(stageId) {
+  const st = stageById(stageId || S.homeStageId || 'stage1');
   const out = [], seen = {};
-  (S.stage ? S.stage.items : []).forEach(it => {
+  (st ? st.items : []).forEach(it => {
     [it.audioResId, it.zhResId].forEach(id => { if (id && !seen[id]) { seen[id] = true; out.push(id); } });
   });
   return out;
 }
 function urlForRes(id) { const r = resourceFor(id); return r ? new URL(r.file, location.href).href : ''; }
-function stageMb() {
-  const st = (S.stage && S.stage.stats) || { enBytes: 10720224, zhBytes: 12761424 };
-  const en = st.enBytes / 1048576, zh = st.zhBytes / 1048576;
-  return { en: en.toFixed(2) + 'MB', zh: zh.toFixed(2) + 'MB', all: (en + zh).toFixed(2) + 'MB' };
+function stageMb(stageId) {
+  const st = stageById(stageId || S.homeStageId || 'stage1');
+  let en = 0, zh = 0;
+  if (st) {
+    const seen = {};
+    st.items.forEach(it => {
+      if (it.audioResId && !seen[it.audioResId]) { seen[it.audioResId] = 1; const r = resourceFor(it.audioResId); if (r && r.size) en += r.size; }
+      if (it.zhResId && !seen[it.zhResId]) { seen[it.zhResId] = 1; const r = resourceFor(it.zhResId); if (r && r.size) zh += r.size; }
+    });
+  }
+  return { en: (en / 1048576).toFixed(2) + 'MB', zh: (zh / 1048576).toFixed(2) + 'MB', all: ((en + zh) / 1048576).toFixed(2) + 'MB' };
 }
 function renderOfflineVoiceUI() {}
 function offlineLoad() {
   OFFLINE.loaded = true;
-  const o = readJsonLS(LS_OFFLINE, null);
+  const o = readJsonLsSafe(LS_OFFLINE);
   OFFLINE.queue = []; OFFLINE.paused = false; OFFLINE.current = null;
   if (o && (o.v === 2 || o.v === 3) && Array.isArray(o.queue)) {
-    const validParts = new Set(S.stage ? S.stage.parts.map(p => p.part) : [1,2,3,4,5,6,7,8,9,10]);
     const seen = new Set();
     o.queue.forEach(e => {
       const part = Number(e && (e.partNo !== undefined ? e.partNo : e.part));
-      if (!validParts.has(part) || seen.has(part)) return;
-      seen.add(part);
-      const st = (e.state === 'error' || e.state === 'paused') ? e.state : 'pending';
+      const sid = Number(e && e.stageId) || 1;
+      const st = stageById(stageIdOfNum(sid));
+      if (!st || !st.parts.some(p => p.part === part)) return;
+      const key = sid + '-' + part;
+      if (seen.has(key)) return;
+      seen.add(key);
+      const state = (e.state === 'error' || e.state === 'paused') ? e.state : 'pending';
       const vids = ['en_emma', 'zh_xiaoxiao'];
-      OFFLINE.queue.push({ part, stageId: 1, partKey: 'stage1-part' + String(part).padStart(2, '0'), voiceIds: vids, state: st, error: e.error || '', done: 0, total: 0 });
+      OFFLINE.queue.push({ part, stageId: sid, partKey: radioPartKey(stageIdOfNum(sid), part), voiceIds: vids, state, error: e.error || '', done: 0, total: 0 });
     });
     OFFLINE.paused = !!o.paused || OFFLINE.queue.length > 0; // 载入后不自动开跑，等用户点继续
-    if (OFFLINE.queue.length && OFFLINE.queue[0].state === 'running') OFFLINE.queue[0].state = 'paused';
+    OFFLINE.queue.forEach(e => { if (e.state === 'running') e.state = 'paused'; });
   }
 }
+function readJsonLsSafe(key) { return readJsonLS(key, null); }
 function offlineSave() {
   writeJsonLS(LS_OFFLINE, {
     v: 3, paused: OFFLINE.paused,
     queue: OFFLINE.queue.map(e => ({
-      stageId: e.stageId || 1, partNo: e.part, partKey: e.partKey || ('stage1-part' + String(e.part).padStart(2, '0')),
+      stageId: entryStageId(e), partNo: e.part, partKey: e.partKey || radioPartKey(stageIdOfNum(entryStageId(e)), e.part),
       voiceIds: ['en_emma', 'zh_xiaoxiao'], state: e.state, error: e.error || '',
     })),
     savedAt: new Date().toISOString(),
   });
 }
-function offlineJobForPart(part) {
+function offlineJobForPart(part, stageId) {
   if (!OFFLINE.loaded) offlineLoad();
-  const e = OFFLINE.queue.find(x => x.part === Number(part));
+  const sid = stageId ? stageNumOf(stageId) : stageNumOf(S.homeStageId || 'stage1');
+  const e = OFFLINE.queue.find(x => x.part === Number(part) && entryStageId(x) === sid);
   if (!e) return null;
-  return { part: e.part, state: OFFLINE.paused && e.state !== 'error' ? (OFFLINE.running ? e.state : 'paused') : e.state, error: e.error, done: e.done, total: e.total };
+  return { part: e.part, stageId: e.stageId, state: OFFLINE.paused && e.state !== 'error' ? (OFFLINE.running ? e.state : 'paused') : e.state, error: e.error, done: e.done, total: e.total };
 }
 async function cachedUrlSet() {
   if (!offlineSupported()) return null;
@@ -1983,68 +2083,100 @@ async function cachedUrlSet() {
   const keys = await cache.keys();
   return new Set(keys.map(r => r.url));
 }
-async function computeOfflineStatus(voiceIds) {
+async function computeOfflineStatus(voiceIds, stageId, cachedSet) {
   const vids = voiceIds || offlineVoiceIds();
-  if (!offlineSupported()) return { supported: false, voiceIds: vids, parts: {}, all: { complete: false, have: 0, total: 0 } };
-  let set;
-  try { set = await cachedUrlSet(); } catch (e) { return { supported: false, voiceIds: vids, parts: {}, all: { complete: false, have: 0, total: 0 } }; }
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  const empty = { supported: false, voiceIds: vids, stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
+  if (!st || !offlineSupported()) return empty;
+  let set = cachedSet;
+  if (!set) { try { set = await cachedUrlSet(); } catch (e) { return empty; } }
   const parts = {};
-  (S.stage ? S.stage.parts : []).forEach(p => {
-    const ids = partResourceIds(p.part, vids);
+  (st.parts || []).forEach(p => {
+    const ids = partResourceIds(p.part, sid, vids);
     let have = 0;
     ids.forEach(id => { if (set.has(urlForRes(id))) have++; });
     parts[p.part] = { total: ids.length, have: have, complete: ids.length > 0 && have === ids.length };
   });
-  const allIds = allStageResourceIds(vids);
+  const allIds = allStageResourceIds(sid);
   let allHave = 0; allIds.forEach(id => { if (set.has(urlForRes(id))) allHave++; });
-  return { supported: true, voiceIds: vids, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
+  return { supported: true, voiceIds: vids, stageId: sid, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
 }
-function offlineSummaryHTML() {
-  const s = OFFLINE.status, m = stageMb();
+function offlineSummaryHTML(stageId) {
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  const s = offlineStageStatus(sid);
+  const m = stageMb(sid);
   if (!s) return '正在检查离线状态…';
   if (!s.supported) return '当前环境不支持 Cache Storage 离线缓存。';
   const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
-  const totalParts = S.stage ? S.stage.parts.length : 10;
+  const totalParts = st ? st.parts.length : 0;
   const pkg = `英文 Emma ${m.en} + 中文 ${m.zh} = ${m.all}`;
-  return `<b>第一阶段离线包</b>：${pkg}<br>` +
-    `整个第一阶段：已缓存 ${s.all.have} / ${s.all.total} 个音频文件 · 已完整下载 ${doneParts} / ${totalParts} 部分（${s.all.complete ? '已完整离线' : '未完整离线'}）`;
+  return `<b>${st ? st.stageName : ''}离线包</b>：${pkg}<br>` +
+    `整个${st ? st.stageName : ''}：已缓存 ${s.all.have} / ${s.all.total} 个音频文件 · 已完整下载 ${doneParts} / ${totalParts} 部分（${s.all.complete ? '已完整离线' : '未完整离线'}）`;
 }
-function offlineHomeSummaryText() {
-  const s = OFFLINE.status, m = stageMb();
+function offlineHomeSummaryText(stageId) {
+  const sid = stageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  const s = offlineStageStatus(sid);
+  const m = stageMb(sid);
   if (!s) return '正在检查离线状态…';
   if (!s.supported) return '当前环境不支持离线缓存';
-  if (OFFLINE.running || OFFLINE.queue.length) {
+  const snum = stageNumOf(sid);
+  const q = OFFLINE.queue.filter(e => entryStageId(e) === snum);
+  if (OFFLINE.running || q.length) {
     const cur = OFFLINE.current;
-    if (OFFLINE.running && cur && cur.total) return `离线下载中 ${cur.done}/${cur.total} · 队列 ${OFFLINE.queue.length} 部分`;
-    if (OFFLINE.running) return `离线下载中 · 队列 ${OFFLINE.queue.length} 部分`;
-    return OFFLINE.paused ? `离线队列已暂停 · 还有 ${OFFLINE.queue.length} 部分` : `离线队列 ${OFFLINE.queue.length} 部分`;
+    if (OFFLINE.running && cur && cur.stageId === snum && cur.total) return `离线下载中 ${cur.done}/${cur.total} · 队列 ${q.length} 部分`;
+    if (OFFLINE.running && (!cur || cur.stageId !== snum)) return q.length ? `离线队列 ${q.length} 部分（其他阶段下载中）` : '';
+    if (OFFLINE.running) return `离线下载中 · 队列 ${q.length} 部分`;
+    return OFFLINE.paused ? `离线队列已暂停 · 还有 ${q.length} 部分` : `离线队列 ${q.length} 部分`;
   }
-  if (s.all.complete) return `整个第一阶段已完整离线（${m.en}+${m.zh}=${m.all}）`;
-  const doneParts = Object.values(s.parts).filter(p => p.complete).length;
-  return `离线：已完整下载 ${doneParts} / ${(S.stage ? S.stage.parts.length : 10)} 部分 · 音频 ${s.all.have}/${s.all.total}`;
+  const stageName = st ? st.stageName : '';
+  if (s.all.complete) return `整个${stageName}已完整离线（${m.en}+${m.zh}=${m.all}）`;
+  const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
+  return `离线：已完整下载 ${doneParts} / ${(st ? st.parts.length : 0)} 部分 · 音频 ${s.all.have}/${s.all.total}`;
 }
 function updateOfflineHomeUI() {
-  const el = $('#homeOfflineSummary'); if (!el || !S.stage) return;
-  const s = OFFLINE.status;
+  const hs = homeStage();
+  const el = $('#homeOfflineSummary'); if (!el || !hs) return;
+  const s = offlineStageStatus(hs.stageId);
   if (!s) { el.textContent = '检查中…'; el.className = ''; return; }
   if (!s.supported) { el.textContent = '当前环境不支持离线缓存'; el.className = 'warn'; return; }
-  el.textContent = offlineHomeSummaryText();
-  el.className = (s.all.complete && !OFFLINE.queue.length) ? 'ok' : (OFFLINE.running ? 'warn' : '');
+  el.textContent = offlineHomeSummaryText(hs.stageId);
+  const snum = stageNumOf(hs.stageId);
+  const q = OFFLINE.queue.filter(e => entryStageId(e) === snum);
+  el.className = (s.all.complete && !q.length) ? 'ok' : (OFFLINE.running ? 'warn' : '');
+  const hp = $('#homeStagePill'); // no-op
 }
 async function refreshOfflineStatus() {
   if (!OFFLINE.loaded) offlineLoad();
-  OFFLINE.status = await computeOfflineStatus();
+  if ((S.view === 'home' || S.view === 'parts') && $('#offlinePanel').hidden) S.offlineStageId = S.homeStageId || 'stage1';
+  const map = {};
+  if (!offlineSupported()) {
+    S.stages.forEach(st => { map[st.stageId] = { supported: false, voiceIds: offlineVoiceIds(), stageId: st.stageId, parts: {}, all: { complete: false, have: 0, total: 0 } }; });
+  } else {
+    let set = null;
+    try { set = await cachedUrlSet(); } catch (e) { set = null; }
+    for (const st of S.stages) {
+      map[st.stageId] = set ? await computeOfflineStatus(offlineVoiceIds(), st.stageId, set)
+        : { supported: false, voiceIds: offlineVoiceIds(), stageId: st.stageId, parts: {}, all: { complete: false, have: 0, total: 0 } };
+    }
+  }
+  OFFLINE.statusMap = map;
+  OFFLINE.status = map[S.offlineStageId] || map[S.homeStageId] || map.stage1 || null;
   updateOfflineHomeUI();
   if (S.view === 'parts') renderPartsList();
   if (!$('#offlinePanel').hidden) renderOfflinePanel();
 }
 function offlineProgressText() {
+  const st = stageById(S.offlineStageId || S.homeStageId || 'stage1');
+  const s = offlineStageStatus(st ? st.stageId : 'stage1');
   if (OFFLINE.running) {
     const cur = OFFLINE.current;
     if (cur && cur.part) {
-      const entry = OFFLINE.queue.find(x => x.part === cur.part);
-      if (cur.total) return `第${cur.part}部分下载中 ${cur.done}/${cur.total}（只下载缺失文件）`;
-      return `第${cur.part}部分：准备下载（只下载缺失文件）…`;
+      const cst = stageById(stageIdOfNum(cur.stageId || 1));
+      if (cur.total) return `${cst ? cst.stageName : ''}第${cur.part}部分下载中 ${cur.done}/${cur.total}（只下载缺失文件）`;
+      return `${cst ? cst.stageName : ''}第${cur.part}部分：准备下载（只下载缺失文件）…`;
     }
     return '准备下载…';
   }
@@ -2052,37 +2184,37 @@ function offlineProgressText() {
     const errs = OFFLINE.queue.filter(e => e.state === 'error').length;
     return `队列已暂停：剩余 ${OFFLINE.queue.length} 部分` + (errs ? `（${errs} 部分有失败，可点「继续」重试）` : '') + '。点击「▶ 继续未完成下载」只补缺失文件。';
   }
-  const s = OFFLINE.status;
-  if (s && s.supported && s.all.complete) return '整个第一阶段已完整离线，可离线使用。';
-  if (s && s.supported) return '可点击「下载整个第一阶段」，也可按部分加入队列连续下载。';
+  if (s && s.supported && s.all.complete) return `整个${st ? st.stageName : ''}已完整离线，可离线使用。`;
+  if (s && s.supported) return `可点击「下载整个${st ? st.stageName : ''}」，也可按部分加入队列连续下载。`;
   return '';
 }
 function offlineProgressPercent() {
-  const s = OFFLINE.status;
-  if (OFFLINE.running && OFFLINE.current && OFFLINE.current.total) return Math.round(OFFLINE.current.done / OFFLINE.current.total * 100);
+  const s = offlineStageStatus(S.offlineStageId || S.homeStageId || 'stage1');
+  if (OFFLINE.running && OFFLINE.current && OFFLINE.current.total && OFFLINE.current.stageId === stageNumOf(S.offlineStageId || S.homeStageId || 'stage1')) return Math.round(OFFLINE.current.done / OFFLINE.current.total * 100);
   if (s && s.supported && s.all.total) return Math.round(s.all.have / s.all.total * 100);
   return 0;
 }
 function offlineProgressSnapshot() {
-  const list = $('#offlinePartsList');
-  let maxDone = 0, total = 0;
-  // 队列多部分时：已缓存数 + 当前部分进度 作为总指标较复杂，面板用当前部分进度；无任务用全局缓存比例
   return { pct: offlineProgressPercent() };
 }
 function offlineUpdateUI() {
-  const s = OFFLINE.status;
-  const sum = $('#offlineSummary'); if (sum) sum.innerHTML = offlineSummaryHTML();
+  const sid = S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  const s = offlineStageStatus(sid);
+  const sum = $('#offlineSummary'); if (sum) sum.innerHTML = offlineSummaryHTML(sid);
   const bar = $('#offlineProgressBar');
   if (bar) {
     let pct = offlineProgressPercent();
-    if (OFFLINE.running && OFFLINE.current && OFFLINE.current.total) pct = Math.round(OFFLINE.current.done / OFFLINE.current.total * 100);
+    if (OFFLINE.running && OFFLINE.current && OFFLINE.current.total && OFFLINE.current.stageId === stageNumOf(sid)) pct = Math.round(OFFLINE.current.done / OFFLINE.current.total * 100);
     bar.style.width = pct + '%';
   }
   const pt = $('#offlineProgress'); if (pt) pt.textContent = offlineProgressText();
-  const dl = $('#downloadAllBtn'); if (dl) { dl.disabled = OFFLINE.running; dl.textContent = OFFLINE.running ? '⬇ 下载中…' : (s && s.all.complete && !OFFLINE.queue.length ? '✓ 已全部离线（可检查修复）' : '⬇ 下载整个第一阶段'); }
+  const tabs = $('#offlineStageTabs');
+  if (tabs) tabs.innerHTML = S.stages.map(x => `<button class="state ${x.stageId === sid ? 'on' : ''}" data-ostage="${x.stageId}">${escapeHtml(x.stageName)}</button>`).join('');
+  const stName = st ? st.stageName : '';
+  const dl = $('#downloadAllBtn'); if (dl) { dl.disabled = OFFLINE.running; dl.textContent = OFFLINE.running ? '⬇ 下载中…' : (s && s.all.complete && !OFFLINE.queue.some(e => entryStageId(e) === stageNumOf(sid)) ? '✓ 已全部离线（可检查修复）' : `⬇ 下载整个${stName}`); }
   const pause = $('#offlinePauseBtn');
   if (pause) {
-    // 运行中可暂停；暂停后由「继续未完成下载」或此按钮继续
     pause.hidden = !(OFFLINE.running || (OFFLINE.paused && OFFLINE.queue.some(e => e.state === 'paused')));
     pause.disabled = false;
     pause.textContent = (OFFLINE.running && !OFFLINE.paused) ? '⏸ 暂停' : '▶ 继续';
@@ -2097,11 +2229,11 @@ function offlineUpdateUI() {
   const del = $('#deleteAllBtn'); if (del) del.disabled = OFFLINE.running;
   const rep = $('#offlineRepairBtn'); if (rep) rep.disabled = OFFLINE.running;
   const list = $('#offlinePartsList');
-  if (list && S.stage) {
-    list.innerHTML = S.stage.parts.map(p => {
-      const st = (s && s.parts && s.parts[p.part]) || { total: 0, have: 0, complete: false };
-      const job = offlineJobForPart(p.part);
-      let label = st.complete ? '已下载' : (st.have ? `部分 ${st.have}/${st.total}` : '未下载');
+  if (list && st) {
+    list.innerHTML = st.parts.map(p => {
+      const stt = (s && s.parts && s.parts[p.part]) || { total: 0, have: 0, complete: false };
+      const job = offlineJobForPart(p.part, sid);
+      let label = stt.complete ? '已下载' : (stt.have ? `部分 ${stt.have}/${stt.total}` : '未下载');
       let extra = '';
       if (job) {
         if (job.state === 'running') { extra = job.total ? ` · 下载中 ${job.done}/${job.total}` : ' · 下载中…'; label = '队列中'; }
@@ -2110,16 +2242,15 @@ function offlineUpdateUI() {
         else if (job.state === 'error') { label = '失败：' + (job.error || '网络错误'); }
       }
       const btn = job
-        ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
-        : `<button class="btn" data-odl="${p.part}" ${OFFLINE.running ? 'disabled' : ''}>${st.complete ? '删除' : (st.have ? '补全' : '下载')}</button>`;
+        ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}" data-ostage="${sid}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
+        : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.have ? '补全' : '下载')}</button>`;
       return `<div class="offline-row">
-        <div class="ol-title">第${p.part}部分 · ${escapeHtml(p.title)}<div class="ol-sub">${p.total} 句 · ${st.total} 个音频文件 · ${escapeHtml(label + extra)}</div></div>
+        <div class="ol-title">第${p.part}部分 · ${escapeHtml(p.title)}<div class="ol-sub">${p.total} 句 · ${stt.total} 个音频文件 · ${escapeHtml(label + extra)}</div></div>
         ${btn}
       </div>`;
     }).join('');
   }
-  // 部分列表徽标/按钮同步
-  if (S.stage && S.view === 'parts') renderPartsList();
+  if (S.view === 'parts') renderPartsList();
 }
 function renderOfflinePanel() {
   if (!OFFLINE.loaded) offlineLoad();
@@ -2143,8 +2274,9 @@ async function offlineFetchOne(url) {
 async function offlineDownloadPart(entry, onProgress) {
   if (!offlineSupported()) throw new Error('当前环境不支持离线缓存');
   const gen = OFFLINE.gen;
+  const sid = stageIdOfNum(entryStageId(entry));
   const cache = await caches.open(AUDIO_CACHE);
-  const urls = Array.from(new Set(partResourceIds(entry.part, entry.voiceIds || offlineVoiceIds()).map(urlForRes).filter(Boolean)));
+  const urls = Array.from(new Set(partResourceIds(entry.part, sid, entry.voiceIds || offlineVoiceIds()).map(urlForRes).filter(Boolean)));
   const existing = new Set((await cache.keys()).map(r => r.url));
   const todo = urls.filter(u => !existing.has(u));
   if (!todo.length) { onProgress(0, 0); return 0; }
@@ -2181,7 +2313,7 @@ async function offlineProcess() {
       const entry = OFFLINE.queue.find(e => e.state === 'pending');
       if (!entry) break;
       entry.state = 'running'; entry.error = ''; entry.done = 0; entry.total = 0;
-      OFFLINE.current = { part: entry.part, done: 0, total: 0 };
+      OFFLINE.current = { part: entry.part, stageId: entryStageId(entry), done: 0, total: 0 };
       offlineSave(); offlineUpdateUI();
       try {
         const res = await offlineDownloadPart(entry, (done, total) => {
@@ -2191,19 +2323,18 @@ async function offlineProcess() {
         if (OFFLINE.gen !== gen) break;
         if (res && res.paused) {
           if (OFFLINE.paused) { entry.state = 'paused'; OFFLINE.current = null; offlineSave(); break; }
-          // 用户在暂停瞬间又点了继续：保留队列项，下一轮只补剩余缺失文件
           entry.state = 'pending'; OFFLINE.current = null; offlineSave(); continue;
         }
-        // 完成：重新计算缓存状态并移除队列项
         OFFLINE.queue = OFFLINE.queue.filter(e => e !== entry);
         OFFLINE.current = null;
-        OFFLINE.status = await computeOfflineStatus();
-        toast(res ? `第${entry.part}部分离线下载完成` : `第${entry.part}部分已经离线（只补缺失）`);
+        const cst = stageById(stageIdOfNum(entryStageId(entry)));
+        await refreshOfflineStatus();
+        toast(`${cst ? cst.stageName : ''}第${entry.part}部分离线下载完成`);
         offlineSave(); offlineUpdateUI();
         if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
       } catch (e) {
         if (OFFLINE.gen !== gen) break;
-        entry.state = 'error'; entry.error = (e && e.message) || String(e); entry.part = entry.part;
+        entry.state = 'error'; entry.error = (e && e.message) || String(e);
         OFFLINE.current = null;
         offlineSave(); offlineUpdateUI();
       }
@@ -2212,48 +2343,55 @@ async function offlineProcess() {
     if (OFFLINE.gen === gen) {
       OFFLINE.running = false; OFFLINE.current = null;
       if (OFFLINE.paused && OFFLINE.queue.some(e => e.state === 'running')) OFFLINE.queue.forEach(e => { if (e.state === 'running') e.state = 'paused'; });
-      OFFLINE.status = await computeOfflineStatus();
+      await refreshOfflineStatus();
       offlineSave(); offlineUpdateUI(); updateOfflineHomeUI();
       if (S.view === 'home') renderHome();
     }
   }
 }
-function enqueuePart(part) {
+function enqueuePart(part, stageId) {
   part = Number(part);
-  if (!S.stage || !S.stage.parts.some(p => p.part === part)) return;
+  const sid = stageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  if (!st || !st.parts.some(p => p.part === part)) return;
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (!OFFLINE.loaded) offlineLoad();
-  const st = OFFLINE.status && OFFLINE.status.parts && OFFLINE.status.parts[part];
-  if (st && st.complete && !OFFLINE.queue.some(e => e.part === part)) { toast(`第${part}部分已经完整离线`); return; }
-  const exist = OFFLINE.queue.find(e => e.part === part);
+  const snum = stageNumOf(sid);
+  const s = offlineStageStatus(sid);
+  const partStat = s && s.parts && s.parts[part];
+  if (partStat && partStat.complete && !OFFLINE.queue.some(e => e.part === part && entryStageId(e) === snum)) { toast(`${st.stageName}第${part}部分已经完整离线`); return; }
+  const exist = OFFLINE.queue.find(e => e.part === part && entryStageId(e) === snum);
   if (exist) {
     if (exist.state === 'error') { exist.state = 'pending'; exist.error = ''; exist.voiceIds = offlineVoiceIds(); }
-    else if (OFFLINE.running || !OFFLINE.paused) { toast(`第${part}部分已在下载队列中`); return; }
+    else if (OFFLINE.running || !OFFLINE.paused) { toast(`${st.stageName}第${part}部分已在下载队列中`); return; }
   } else {
-    OFFLINE.queue.push({ part, stageId: 1, partKey: 'stage1-part' + String(part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 });
+    OFFLINE.queue.push({ part, stageId: snum, partKey: radioPartKey(sid, part), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 });
   }
   OFFLINE.paused = false;
   offlineSave(); offlineUpdateUI();
   offlineProcess();
 }
-function enqueueAll() {
-  if (!S.stage) return;
+function enqueueAll(stageId) {
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  if (!st) return;
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (!OFFLINE.loaded) offlineLoad();
-  const s = OFFLINE.status;
-  const incomplete = S.stage.parts.filter(p => !(s && s.parts && s.parts[p.part] && s.parts[p.part].complete));
-  // 队列中已有 error/paused 的也纳入重试
-  OFFLINE.queue.forEach(e => { if (e.state === 'error' || e.state === 'paused') { e.state = 'pending'; e.error = ''; } });
+  const snum = stageNumOf(sid);
+  const s = offlineStageStatus(sid);
+  const incomplete = st.parts.filter(p => !(s && s.parts && s.parts[p.part] && s.parts[p.part].complete));
+  OFFLINE.queue.forEach(e => { if (entryStageId(e) === snum && (e.state === 'error' || e.state === 'paused')) { e.state = 'pending'; e.error = ''; } });
   let added = 0;
   incomplete.forEach(p => {
-    if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, stageId: 1, partKey: 'stage1-part' + String(p.part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++; }
-    else { const e = OFFLINE.queue.find(x => x.part === p.part); if (e.state !== 'pending') { e.state = 'pending'; e.error = ''; } }
+    if (!OFFLINE.queue.some(e => e.part === p.part && entryStageId(e) === snum)) {
+      OFFLINE.queue.push({ part: p.part, stageId: snum, partKey: radioPartKey(sid, p.part), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++;
+    } else { const e = OFFLINE.queue.find(x => x.part === p.part && entryStageId(x) === snum); if (e.state !== 'pending') { e.state = 'pending'; e.error = ''; } }
   });
-  if (!OFFLINE.queue.length) { toast('整个第一阶段已完整离线，可点「只补缺失 / 检查修复」检查'); offlineUpdateUI(); return; }
-  OFFLINE.queue.sort((a, b) => a.part - b.part);
+  if (!OFFLINE.queue.length) { toast(`整个${st.stageName}已完整离线，可点「只补缺失 / 检查修复」检查`); offlineUpdateUI(); return; }
+  OFFLINE.queue.sort((a, b) => (entryStageId(a) - entryStageId(b)) || (a.part - b.part));
   OFFLINE.paused = false;
   offlineSave(); offlineUpdateUI();
-  if (added) toast(`已加入离线队列：${added} 个部分（共 ${OFFLINE.queue.length} 部分）`);
+  if (added) toast(`已加入${st.stageName}离线队列：${added} 个部分（共 ${OFFLINE.queue.length} 部分）`);
   offlineProcess();
 }
 function offlinePauseToggle() {
@@ -2274,47 +2412,58 @@ function offlineResume() {
   OFFLINE.queue.forEach(e => { e.state = 'pending'; e.error = ''; });
   OFFLINE.paused = false;
   offlineSave(); offlineUpdateUI();
-  if (OFFLINE.running) return; // 旧的下载循环会继续处理 pending（只补缺失）
+  if (OFFLINE.running) return;
   offlineProcess();
 }
-async function offlineRepair() {
+async function offlineRepair(stageId) {
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (OFFLINE.running) { toast('正在下载中，暂停后可检查修复'); return; }
-  OFFLINE.status = await computeOfflineStatus();
-  if (!OFFLINE.status.supported) { toast('当前环境不支持离线缓存'); return; }
-  if (OFFLINE.status.all.complete && !OFFLINE.queue.length) {
-    toast('检查完成：整个第一阶段音频已完整离线，无需补齐');
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  if (!st) return;
+  await refreshOfflineStatus();
+  const s = offlineStageStatus(sid);
+  if (!s || !s.supported) { toast('当前环境不支持离线缓存'); return; }
+  const snum = stageNumOf(sid);
+  if (s.all.complete && !OFFLINE.queue.some(e => entryStageId(e) === snum)) {
+    toast(`检查完成：整个${st.stageName}音频已完整离线，无需补齐`);
     offlineUpdateUI(); updateOfflineHomeUI(); return;
   }
-  // 只把缺失的部分加入队列；已有错误/暂停保留并重置为待下载
-  const incomplete = S.stage.parts.filter(p => !OFFLINE.status.parts[p.part].complete);
-  OFFLINE.queue.forEach(e => { if (e.state === 'error' || e.state === 'paused') { e.state = 'pending'; e.error = ''; } });
+  const incomplete = st.parts.filter(p => !s.parts[p.part] || !s.parts[p.part].complete);
+  OFFLINE.queue.forEach(e => { if (entryStageId(e) === snum && (e.state === 'error' || e.state === 'paused')) { e.state = 'pending'; e.error = ''; } });
   let added = 0;
-  incomplete.forEach(p => { if (!OFFLINE.queue.some(e => e.part === p.part)) { OFFLINE.queue.push({ part: p.part, stageId: 1, partKey: 'stage1-part' + String(p.part).padStart(2, '0'), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++; } });
-  OFFLINE.queue.sort((a, b) => a.part - b.part);
+  incomplete.forEach(p => { if (!OFFLINE.queue.some(e => e.part === p.part && entryStageId(e) === snum)) { OFFLINE.queue.push({ part: p.part, stageId: snum, partKey: radioPartKey(sid, p.part), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 }); added++; } });
+  OFFLINE.queue.sort((a, b) => (entryStageId(a) - entryStageId(b)) || (a.part - b.part));
   if (!OFFLINE.queue.length) { toast('检查完成：没有缺失音频'); offlineUpdateUI(); return; }
   OFFLINE.paused = false; OFFLINE.running = false;
   offlineSave(); offlineUpdateUI();
   toast(`检查修复：已加入 ${OFFLINE.queue.length} 个缺失部分（只下载缺失文件）`);
   offlineProcess();
 }
-async function deletePart(part) {
+async function deletePart(part, stageId) {
   part = Number(part);
-  if (OFFLINE.running && OFFLINE.queue.some(e => e.part === part)) { toast('该部分正在下载，请先暂停或稍候'); return; }
+  const sid = stageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  if (!st) return;
+  const snum = stageNumOf(sid);
+  if (OFFLINE.running && OFFLINE.queue.some(e => e.part === part && entryStageId(e) === snum)) { toast('该部分正在下载，请先暂停或稍候'); return; }
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
-  const existing = OFFLINE.queue.find(e => e.part === part);
-  if (existing) { OFFLINE.queue = OFFLINE.queue.filter(e => e !== existing); offlineSave(); offlineUpdateUI(); }
+  const existing = OFFLINE.queue.find(e => e.part === part && entryStageId(e) === snum);
+  if (existing) { OFFLINE.queue = OFFLINE.queue.filter(e => e !== existing); offlineSave(); }
   try {
     const cache = await caches.open(AUDIO_CACHE);
-    const own = new Set(partResourceIds(part));
+    const own = new Set(partResourceIds(part, sid));
     const other = new Set();
-    S.stage.parts.forEach(p => { if (p.part !== part) partResourceIds(p.part).forEach(id => other.add(id)); });
+    S.stages.forEach(sx => (sx.parts || []).forEach(p => {
+      if (sx.stageId === sid && p.part === part) return;
+      partResourceIds(p.part, sx.stageId).forEach(id => other.add(id));
+    }));
     let n = 0;
     for (const id of own) {
-      if (other.has(id)) continue; // 仍被其他部分共用的音频不删除
+      if (other.has(id)) continue;
       if (await cache.delete(urlForRes(id))) n++;
     }
-    toast(`已删除第${part}部分离线文件 ${n} 个` + (own.size - n > 0 ? '（共用音频保留）' : ''));
+    toast(`已删除${st.stageName}第${part}部分离线文件 ${n} 个` + (own.size - n > 0 ? '（共用音频保留）' : ''));
   } catch (e) { toast('删除失败：' + (e.message || e)); }
   finally { await refreshOfflineStatus(); offlineUpdateUI(); }
 }
@@ -2329,7 +2478,7 @@ async function deleteAllOffline() {
     if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
     toast('已删除全部离线音频缓存和下载队列');
   } catch (e) { toast('删除失败：' + (e.message || e)); }
-  OFFLINE.status = await computeOfflineStatus();
+  await refreshOfflineStatus();
   offlineUpdateUI(); updateOfflineHomeUI();
   if (S.view === 'home') renderHome();
   if (S.view === 'parts') renderPartsList();
@@ -2337,6 +2486,8 @@ async function deleteAllOffline() {
 function openOffline() {
   closeAllPanels();
   if (!OFFLINE.loaded) offlineLoad();
+  S.offlineStageId = S.homeStageId || 'stage1';
+  OFFLINE.status = offlineStageStatus(S.offlineStageId);
   $('#offlinePanel').hidden = false;
   renderOfflinePanel();
   refreshOfflineStatus();
@@ -2345,18 +2496,27 @@ function bindOfflineEvents() {
   $('#offlineBtn').addEventListener('click', openOffline);
   $('#closeOffline').addEventListener('click', () => { $('#offlinePanel').hidden = true; });
   $('#offlinePanel').addEventListener('click', e => { if (e.target.id === 'offlinePanel') $('#offlinePanel').hidden = true; });
-  $('#downloadAllBtn').addEventListener('click', enqueueAll);
+  $('#downloadAllBtn').addEventListener('click', () => enqueueAll(S.offlineStageId || S.homeStageId));
   $('#offlinePauseBtn').addEventListener('click', offlinePauseToggle);
   $('#offlineResumeBtn').addEventListener('click', offlineResume);
-  $('#offlineRepairBtn').addEventListener('click', offlineRepair);
+  $('#offlineRepairBtn').addEventListener('click', () => offlineRepair(S.offlineStageId || S.homeStageId));
   $('#deleteAllBtn').addEventListener('click', deleteAllOffline);
+  const tabs = $('#offlineStageTabs');
+  if (tabs) tabs.addEventListener('click', e => {
+    const b = e.target.closest('[data-ostage]'); if (!b) return;
+    S.offlineStageId = b.dataset.ostage;
+    OFFLINE.status = offlineStageStatus(S.offlineStageId);
+    offlineUpdateUI();
+  });
   $('#offlinePartsList').addEventListener('click', async e => {
     const rt = e.target.closest('[data-oretry]');
-    if (rt) { const part = Number(rt.dataset.oretry); const en = OFFLINE.queue.find(x => x.part === part); if (en) { en.state = 'pending'; en.error = ''; } OFFLINE.paused = false; offlineSave(); offlineUpdateUI(); offlineProcess(); return; }
+    if (rt) { const part = Number(rt.dataset.oretry); const sid = rt.dataset.ostage || S.offlineStageId || S.homeStageId; const snum = stageNumOf(sid); const en = OFFLINE.queue.find(x => x.part === part && entryStageId(x) === snum); if (en) { en.state = 'pending'; en.error = ''; } OFFLINE.paused = false; offlineSave(); offlineUpdateUI(); offlineProcess(); return; }
     const b = e.target.closest('[data-odl]'); if (!b) return;
     const part = Number(b.dataset.odl);
-    const st = OFFLINE.status && OFFLINE.status.parts && OFFLINE.status.parts[part];
-    if (st && st.complete) deletePart(part); else enqueuePart(part);
+    const sid = b.dataset.ostage || S.offlineStageId || S.homeStageId;
+    const s = offlineStageStatus(sid);
+    const stt = s && s.parts && s.parts[part];
+    if (stt && stt.complete) deletePart(part, sid); else enqueuePart(part, sid);
   });
 }
 
@@ -2476,7 +2636,7 @@ function exposeDebug() {
       radio: { scope: R.scopeId, diffFilter: R.diffFilter, idx: R.idx, playing: R.playing, mode: R.mode, method: R.method, pause: R.pause, rate: R.rate, total: R.items.length, sessionActive: R.sessionStarted, currentId: (radioCurrentItem() || {}).id || null, currentPart: (radioCurrentItem() || {}).part || null, emptyPrompt: R.emptyPrompt, showResume: R.showResume, showEn: R.showEn, showZh: R.showZh, immersive: R.immersive, resume: currentRadioSavedState() },
       dict: { open: D.open, idx: D.idx, done: D.done, sel: D.sel, plays: D.plays, session: D.session ? { words: D.session.words, filled: D.session.filled, keys: D.session.keys } : null },
       offline: OFFLINE.status, busy: OFFLINE.running,
-      offlineQueue: OFFLINE.queue.map(x => ({ part: x.part, state: x.state, error: x.error, done: x.done, total: x.total })),
+      offlineQueue: OFFLINE.queue.map(x => ({ part: x.part, stageId: x.stageId || 1, partKey: x.partKey, state: x.state, error: x.error, done: x.done, total: x.total })),
       offlinePaused: OFFLINE.paused,
       ui: { size: S.ui.size, theme: S.ui.theme },
       lastAudioPath,
@@ -2484,9 +2644,11 @@ function exposeDebug() {
       audio: { paused: audio.paused, currentTime: audio.currentTime, playbackRate: audio.playbackRate, preservesPitch: audio.preservesPitch, readyState: audio.readyState, src: audio.src ? audio.src.split('/').slice(-3).join('/') : '', path: lastAudioPath },
       radioAudio: { paused: radioAudio.paused, currentTime: radioAudio.currentTime, playbackRate: radioAudio.playbackRate, preservesPitch: radioAudio.preservesPitch, src: radioAudio.src ? radioAudio.src.split('/').slice(-3).join('/') : '', path: lastRadioPath, error: radioAudio.error ? radioAudio.error.code : null },
       scopes: Object.fromEntries(Object.keys(S.scopes).map(k => [k, S.scopes[k].length])),
-      courseVersion: S.stage ? S.stage.courseVersion : null,
-      indexVersion: S.stage ? S.stage.indexVersion : null,
-      stats: S.stage ? S.stage.stats : null,
+      homeStageId: S.homeStageId,
+      stages: S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, total: st.stats.total, aOnly: st.stats.aOnly, bOnly: st.stats.bOnly, parts: st.parts.length, courseVersion: st.courseVersion, indexVersion: st.indexVersion })),
+      courseVersion: homeStage() ? homeStage().courseVersion : null,
+      indexVersion: homeStage() ? homeStage().indexVersion : null,
+      stats: homeStage() ? homeStage().stats : null,
     }),
     getRecords: allRecords,
     buildBackup,
@@ -2495,7 +2657,7 @@ function exposeDebug() {
     openPractice, openCatalog, openRadio, loadRadioScope, openParts,
     downloadPart: enqueuePart, downloadAll: enqueueAll, deletePart, deleteAllOffline, refreshOfflineStatus,
     enqueuePart, enqueueAll, offlinePauseToggle, offlineResume, offlineRepair,
-    renderHome, radioRender, closeAllPanels, closeRadio,
+    renderHome, radioRender, closeAllPanels, closeRadio, setHomeStage,
     radioSet: (scopeId, diffFilter, idx, method) => {
       if (!S.scopes[scopeId]) return false;
       if (RADIO_METHOD_NAMES[method]) R.method = method;
@@ -2512,6 +2674,29 @@ function exposeDebug() {
   };
 }
 
+/* ---------- 多阶段首页切换 ---------- */
+function renderStageSheet() {
+  const el = $('#stageSheetList'); if (!el) return;
+  el.innerHTML = S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).map(st => {
+    const on = st.stageId === S.homeStageId;
+    return `<button class="sheet-row stage-option" data-pickstage="${st.stageId}" style="width:100%;text-align:left;min-height:58px;background:${on ? 'var(--primary-soft)' : 'transparent'};border-radius:14px;padding:0 12px">
+      <span><span style="font-weight:700;font-size:15px">${escapeHtml(st.stageName)} <span class="note">${st.parts.length} 个部分</span></span><br><span class="note">${st.stats.total.toLocaleString()} 条 · 速练 ${st.stats.aOnly} · 精练 ${st.stats.bOnly} · 已收录</span></span>
+      <span class="sheet-done" style="padding:0">${on ? '✓' : '›'}</span></button>`;
+  }).join('');
+}
+function setHomeStage(stageId, opts) {
+  const st = stageById(stageId); if (!st) return;
+  S.homeStageId = st.stageId; S.stage = st; S.offlineStageId = st.stageId;
+  writeJsonLS(LS_HOME_STAGE, st.stageId);
+  const ss = $('#stageSheet'); if (ss) ss.hidden = true;
+  partsQuery = '';
+  const ps = $('#partsSearch'); if (ps) ps.value = '';
+  if (S.view === 'home') setView('home');
+  else if (S.view === 'parts') setView('parts');
+  else { renderHome(); refreshOfflineStatus().catch(() => {}); }
+  if (opts && opts.toast) toast(`已切换到${st.stageName}`);
+}
+
 /* ---------- 启动 ---------- */
 async function boot() {
   bindPressFeedback();
@@ -2522,19 +2707,22 @@ async function boot() {
   $('#backBtn').addEventListener('click', goBack);
   $('#continueCard').addEventListener('click', () => {
     const last = readLastScope();
-    if (last) openPractice(last.scopeId, last.id); else openPractice('moduleB');
+    const hs = homeStage();
+    if (last) openPractice(last.scopeId, last.id); else openPractice(moduleScopeFor(hs ? hs.stageId : 'stage1', 'B'));
   });
   $('#openCatalogBtn').addEventListener('click', openParts);
-  $('#enterA').addEventListener('click', () => openPractice('moduleA'));
-  $('#enterB').addEventListener('click', () => openPractice('moduleB'));
-  $('#enterRadio').addEventListener('click', () => openRadio('stage1'));
-  $('#enterSamples').addEventListener('click', () => openPractice('samples'));
+  $('#enterA').addEventListener('click', () => { const hs = homeStage(); openPractice(moduleScopeFor(hs ? hs.stageId : 'stage1', 'A')); });
+  $('#enterB').addEventListener('click', () => { const hs = homeStage(); openPractice(moduleScopeFor(hs ? hs.stageId : 'stage1', 'B')); });
+  const es = $('#enterSamples'); if (es) es.addEventListener('click', () => openPractice('samples'));
   const sb = $('#shortcutBtn'); if (sb) sb.addEventListener('click', () => toggleShortcutHelp());
   const sc = $('#shortcutClose'); if (sc) sc.addEventListener('click', () => toggleShortcutHelp(false));
   const sh = $('#shortcutHelp'); if (sh) sh.addEventListener('click', e => { if (e.target.id === 'shortcutHelp') toggleShortcutHelp(false); });
-  const hp = $('#homeStagePill'); if (hp) hp.addEventListener('click', () => { closeAllPanels(); $('#stageSheet').hidden = false; });
+  const hp = $('#homeStagePill'); if (hp) hp.addEventListener('click', () => { closeAllPanels(); renderStageSheet(); $('#stageSheet').hidden = false; });
   const cs = $('#closeStageSheet'); if (cs) cs.addEventListener('click', () => { $('#stageSheet').hidden = true; });
-  const sts = $('#stageSheet'); if (sts) sts.addEventListener('click', e => { if (e.target.id === 'stageSheet') $('#stageSheet').hidden = true; });
+  const sts = $('#stageSheet'); if (sts) sts.addEventListener('click', e => {
+    if (e.target.id === 'stageSheet') { $('#stageSheet').hidden = true; return; }
+    const b = e.target.closest('[data-pickstage]'); if (b) setHomeStage(b.dataset.pickstage, { toast: true });
+  });
   bindPartsEvents();
   bindCatalogEvents();
   bindPracticeEvents();
@@ -2544,16 +2732,35 @@ async function boot() {
   bindOfflineEvents();
   loadPracticeRate();
   try {
-    const [stage, resources, samples, storedRecords] = await Promise.all([
+    const [stage1, stage2, stage3, stage4, resources, res23, res4, samples, storedRecords] = await Promise.all([
       fetch('data/stage1.json').then(r => { if (!r.ok) throw new Error('stage1 http ' + r.status); return r.json(); }),
+      fetch('data/stage2.json').then(r => { if (!r.ok) throw new Error('stage2 http ' + r.status); return r.json(); }),
+      fetch('data/stage3.json').then(r => { if (!r.ok) throw new Error('stage3 http ' + r.status); return r.json(); }),
+      fetch('data/stage4.json').then(r => { if (!r.ok) throw new Error('stage4 http ' + r.status); return r.json(); }),
       fetch('data/resources.json').then(r => { if (!r.ok) throw new Error('resources http ' + r.status); return r.json(); }),
+      fetch('data/resources_s23.json').then(r => { if (!r.ok) throw new Error('resources_s23 http ' + r.status); return r.json(); }).catch(() => null),
+      fetch('data/resources_s4.json').then(r => { if (!r.ok) throw new Error('resources_s4 http ' + r.status); return r.json(); }).catch(() => null),
       fetch('data/samples.json').then(r => { if (!r.ok) throw new Error('samples http ' + r.status); return r.json(); }),
       storeAll().catch(() => []),
     ]);
-    S.stage = stage; S.resources = resources; S.samples = samples;
-    S.legacyMap = stage.legacyMap || {};
+    S.stages = [stage1, stage2, stage3, stage4].sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId));
+    S.stageMap = {}; S.stages.forEach(st => { S.stageMap[st.stageId] = st; });
+    S.resources = { schema: resources.schema, resourceVersion: resources.resourceVersion, voiceConfig: resources.voiceConfig,
+      resources: Object.assign({}, resources.resources, (res23 && res23.resources) || {}, (res4 && res4.resources) || {}) };
+    S.samples = samples;
+    const savedStage = readJsonLS(LS_HOME_STAGE, 'stage1');
+    S.homeStageId = S.stageMap[savedStage] ? savedStage : 'stage1';
+    S.catalogStageId = S.homeStageId;
+    S.offlineStageId = S.homeStageId;
+    S.stage = homeStage();
+    S.legacyMap = stage1.legacyMap || {};
     (storedRecords || []).forEach(r => { if (r && r.id) { RECORDS_MAP[r.id] = r; MEM[r.id] = r; } });
-    S.scopes = CoreLogic.buildScopeLists(stage, samples);
+    S.scopes = {};
+    S.stages.forEach(st => { Object.assign(S.scopes, CoreLogic.buildScopeLists(st, st.stageId === 'stage1' ? samples : null)); });
+    const allRadio = [];
+    S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => { radioWholeStageItems(st.stageId).forEach(it => allRadio.push(it)); });
+    S.scopes.all = allRadio;
+    const es = $('#enterSamples'); if (es) es.hidden = S.stages.length > 1;
     offlineLoad();
     radioPopulateScopes();
     applyUiToScreen();

@@ -14,29 +14,55 @@
   function buildScopeLists(stage, samples) {
     var items = sortItems(stage && stage.items || []);
     var sItems = sortItems(samples && samples.items || []);
+    var sid = (stage && stage.stageId) || 'stage1';
+    var prefix = sid === 'stage1' ? '' : sid + '-';
     var lists = {};
-    lists.stage1 = items;
-    lists.moduleA = items.filter(function (x) { return x.module === 'A' || x.module === 'AB'; });
-    lists.moduleB = items.filter(function (x) { return x.module === 'B' || x.module === 'AB'; });
+    lists[prefix ? sid : 'stage1'] = items;
+    lists[prefix + 'moduleA'] = items.filter(function (x) { return x.module === 'A' || x.module === 'AB'; });
+    lists[prefix + 'moduleB'] = items.filter(function (x) { return x.module === 'B' || x.module === 'AB'; });
     (stage && stage.parts || []).forEach(function (p) {
       var partItems = items.filter(function (x) { return x.part === p.part; });
-      lists['part-' + p.part] = partItems;
-      lists['part-' + p.part + '-A'] = partItems.filter(function (x) { return x.module === 'A' || x.module === 'AB'; });
-      lists['part-' + p.part + '-B'] = partItems.filter(function (x) { return x.module === 'B' || x.module === 'AB'; });
+      lists[prefix + 'part-' + p.part] = partItems;
+      lists[prefix + 'part-' + p.part + '-A'] = partItems.filter(function (x) { return x.module === 'A' || x.module === 'AB'; });
+      lists[prefix + 'part-' + p.part + '-B'] = partItems.filter(function (x) { return x.module === 'B' || x.module === 'AB'; });
     });
-    lists.samples = sItems;
+    if (samples) lists.samples = sItems;
     return lists;
   }
 
+  var STAGE_NAMES = { stage1: '第一阶段', stage2: '第二阶段', stage3: '第三阶段', stage4: '第四阶段', stage5: '第五阶段', stage6: '第六阶段', stage7: '第七阶段', stage8: '第八阶段' };
   var SCOPE_META = {
+    all: { label: '全部阶段', short: '全部阶段', kind: 'all' },
     stage1: { label: '整个第一阶段', short: '第一阶段', kind: 'all' },
     moduleA: { label: '英语速练 A', short: '速练 A', kind: 'practice' },
     moduleB: { label: '英语精练 B', short: '精练 B', kind: 'practice' },
     samples: { label: '阶段 2/3 只读验收样本', short: '验收样本', kind: 'samples' }
   };
 
-  function scopeLabel(scopeId, parts) {
+  function stageIdOfScope(scopeId) {
+    var s = scopeId || '';
+    var m = /^(stage[1-8])(?:-|$)/.exec(s);
+    if (m) return m[1];
+    if (s === 'all' || s === 'samples') return null;
+    return 'stage1';
+  }
+
+  function scopeLabel(scopeId, parts, stageNames) {
     if (SCOPE_META[scopeId]) return SCOPE_META[scopeId].label;
+    var sm = /^(stage[1-8])-(.+)$/.exec(scopeId || '');
+    if (sm) {
+      var names = stageNames || STAGE_NAMES;
+      var sn = (sm[1] === 'stage1' && (!parts || !parts.length)) ? '' : ((names && names[sm[1]]) || STAGE_NAMES[sm[1]] || sm[1]);
+      if (sm[2] === 'moduleA') return sn + ' · 英语速练 A';
+      if (sm[2] === 'moduleB') return sn + ' · 英语精练 B';
+      var inner = scopeLabel(sm[2], parts, names);
+      return sn ? (sn + ' · ' + inner) : inner;
+    }
+    if (/^stage[1-8]$/.test(scopeId || '')) {
+      var names2 = stageNames || STAGE_NAMES;
+      var nm = (names2 && names2[scopeId]) || STAGE_NAMES[scopeId] || scopeId;
+      return '整个' + nm;
+    }
     var m = /^part-(\d+)(?:-([AB]))?$/.exec(scopeId || '');
     if (m) {
       var n = Number(m[1]);
@@ -186,6 +212,7 @@
     sortItems: sortItems,
     buildScopeLists: buildScopeLists,
     scopeLabel: scopeLabel,
+    stageIdOfScope: stageIdOfScope,
     filterCatalog: filterCatalog,
     formatBytes: formatBytes,
     exportBackup: exportBackup,
