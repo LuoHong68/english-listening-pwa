@@ -317,7 +317,10 @@ img,svg{max-width:100%}
 .radio-progress{padding-top:2px}
 .radio-mode-line{text-align:center;font-size:13.5px;color:var(--muted);margin-top:8px;font-weight:500;flex:0 0 auto}
 .radio-resume{max-width:560px;width:calc(100% - 48px);margin:10px auto 0;padding:10px 12px;border:1px solid var(--primary);border-radius:12px;background:var(--primary-soft);flex:0 0 auto}
-.radio-body{width:100%;max-width:960px;margin:0 auto;padding:0 28px;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;overflow-y:auto;scrollbar-width:none}
+.radio-body{width:100%;max-width:960px;margin:0 auto;padding:0 28px;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;text-align:center;overflow-y:auto;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.radio-body>*{flex:0 0 auto;max-width:100%}
+.radio-body>#radioText{margin-top:auto}
+.radio-body>#radioZh{margin-bottom:auto}
 .radio-body::-webkit-scrollbar{display:none}
 .radio-en{font-size:42px;font-weight:500;line-height:1.3;letter-spacing:-.018em;color:var(--text);text-wrap:balance;word-break:normal}
 .size-large .radio-en{font-size:48px}

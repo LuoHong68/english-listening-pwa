@@ -3,16 +3,16 @@
  * - 音频：完整 200 响应缓存（audio cache，缓存优先）；带 Range 请求从缓存切片返回 206
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v6';
+const SHELL_CACHE = 'm1-unified-shell-v7';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=6',
-  'core-logic.js?v=6',
-  'radio-logic.js?v=6',
-  'dictation-logic.js?v=6',
-  'app.js?v=6',
+  'app.css?v=7',
+  'core-logic.js?v=7',
+  'radio-logic.js?v=7',
+  'dictation-logic.js?v=7',
+  'app.js?v=7',
   'data/stage1.json',
   'data/stage2.json',
   'data/stage3.json',
