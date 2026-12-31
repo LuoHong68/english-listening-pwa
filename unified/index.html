@@ -7,10 +7,10 @@
 <title>英语听说 · 统一学习</title>
 <link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=8">
+<link rel="stylesheet" href="app.css?v=9">
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=8', { scope: './' }).catch(function () {});
+  navigator.serviceWorker.register('sw.js?v=9', { scope: './' }).catch(function () {});
 }
 </script>
 </head>
@@ -61,6 +61,7 @@ if ('serviceWorker' in navigator) {
           <div class="continue-progress"><span id="continueProgress" style="width:41.1%"></span></div>
         </button>
         <div class="note" id="homeCourseMeta"></div>
+        <div class="note" id="appVersionMeta">当前版本：m1-3.2 · SW 缓存：检查中…</div>
       </div>
       <div class="home-right">
         <div class="section-label">学习模式</div>
@@ -536,9 +537,9 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="core-logic.js?v=8"></script>
-<script src="radio-logic.js?v=8"></script>
-<script src="dictation-logic.js?v=8"></script>
-<script src="app.js?v=8"></script>
+<script src="core-logic.js?v=9"></script>
+<script src="radio-logic.js?v=9"></script>
+<script src="dictation-logic.js?v=9"></script>
+<script src="app.js?v=9"></script>
 </body>
 </html>

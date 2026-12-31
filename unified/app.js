@@ -416,7 +416,20 @@ function applyPracticeFilter(newFilter) {
 }
 
 /* ---------- 首页 / 部分目录 ---------- */
+async function updateVersionMeta() {
+  const el = $('#appVersionMeta'); if (!el) return;
+  let swLabel = '未启用';
+  try {
+    if ('caches' in window) {
+      const keys = await caches.keys();
+      const shells = keys.filter(k => k.startsWith('m1-unified-shell-')).sort();
+      swLabel = shells.length ? shells[shells.length - 1] : '尚未初始化';
+    }
+  } catch (e) { swLabel = '未知'; }
+  el.textContent = `当前版本：${APP_VERSION} · SW 缓存：${swLabel}`;
+}
 function renderHome() {
+  updateVersionMeta();
   const hs = homeStage();
   if (!hs) return;
   const st = hs.stats;
@@ -2778,6 +2791,11 @@ async function boot() {
     exposeDebug();
     setView('home');
     refreshOfflineStatus().catch(() => {});
+    updateVersionMeta();
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready.then(() => updateVersionMeta()).catch(() => {});
+      navigator.serviceWorker.addEventListener('controllerchange', () => updateVersionMeta());
+    }
     document.documentElement.dataset.ready = '1';
   } catch (e) {
     document.body.innerHTML = '<p style="padding:24px">加载课程数据失败：' + escapeHtml(e.message || e) + '。请通过本地服务器打开应用目录，不要直接双击 HTML。</p>';
