@@ -3,30 +3,26 @@
  * - 音频：完整 200 响应缓存（audio cache，缓存优先）；带 Range 请求从缓存切片返回 206
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v9';
+const SHELL_CACHE = 'm1-unified-shell-v10';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
+// 安装时只预缓存很小的页面外壳；课程数据在首次打开时由 serveShell 按需写入缓存，
+// 避免移动网络下安装要下载十几 MB 导致新 SW 迟迟装不上、旧缓存一直不更新。
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=9',
-  'core-logic.js?v=9',
-  'radio-logic.js?v=9',
-  'dictation-logic.js?v=9',
-  'app.js?v=9',
-  'data/stage1.json',
-  'data/stage2.json',
-  'data/stage3.json',
-  'data/stage4.json',
-  'data/resources.json',
-  'data/resources_s23.json',
-  'data/resources_s4.json',
-  'data/samples.json',
+  'app.css?v=10',
+  'core-logic.js?v=10',
+  'radio-logic.js?v=10',
+  'dictation-logic.js?v=10',
+  'app.js?v=10',
   'manifest.webmanifest',
 ];
 
 self.addEventListener('install', event => {
   event.waitUntil(
-    caches.open(SHELL_CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())
+    caches.open(SHELL_CACHE)
+      .then(cache => Promise.all(SHELL.map(u => cache.add(u).catch(() => {}))))
+      .then(() => self.skipWaiting())
   );
 });
 
