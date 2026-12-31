@@ -527,3 +527,14 @@ button.stage-pill{font:inherit;cursor:pointer;color:var(--text)}
 #radioVoiceRow button,#practiceVoiceRow button,#voiceSheetRow button{min-height:38px}
 
 .part-card.focus{border-color:#B9DED6;background:#F7FCFA;box-shadow:0 0 0 2px rgba(16,143,130,.18)}
+
+/* 随身听：隐藏与底部快捷按钮重复的顶部信息行；长句自动缩小字号 */
+.radio-mode-line{display:none!important}
+.radio-en.long{font-size:clamp(28px, 8vw, 42px);line-height:1.28}
+.radio-en.xlong{font-size:clamp(24px, 6.8vw, 36px);line-height:1.24}
+.size-large .radio-en.long{font-size:clamp(31px, 8.6vw, 45px)}
+.size-large .radio-en.xlong{font-size:clamp(27px, 7.3vw, 39px)}
+.size-xlarge .radio-en.long{font-size:clamp(34px, 9.2vw, 48px)}
+.size-xlarge .radio-en.xlong{font-size:clamp(30px, 7.8vw, 42px)}
+.radio-en.long + .radio-zh{font-size:20px;margin-top:14px}
+.radio-en.xlong + .radio-zh{font-size:19px;margin-top:12px}

@@ -1470,6 +1470,8 @@ function renderRadioSettings() {
 function radioRender() {
   const it = radioCurrentItem();
   const total = R.items.length;
+  const rtEl = $('#radioText');
+  if (rtEl) rtEl.classList.remove('long', 'xlong');
   radioRenderImmersion();
   const rStage = it ? stageById(it.stageId) : null;
   $('#radioScopeLabel').textContent = it ? `${rStage ? rStage.stageName : ''} · 第${it.part}部分` : scopeLabelOf(R.scopeId);
@@ -1483,6 +1485,12 @@ function radioRender() {
     const title = it ? (((stageById(it.stageId) || {}).parts || []).find(p => p.part === it.part) || {}).title || '' : '';
     $('#radioText').textContent = it ? it.text : '';
     $('#radioZh').textContent = it ? (it.zh || '') : '';
+    if (it) {
+      const raw = String(it.text || '').trim();
+      const words = raw.split(/\s+/).filter(Boolean).length;
+      if (raw.length >= 110 || words >= 18) $('#radioText').classList.add('xlong');
+      else if (raw.length >= 55 || words >= 9) $('#radioText').classList.add('long');
+    }
     $('#radioText').classList.toggle('hidden-text', !R.showEn);
     $('#radioZh').classList.toggle('hidden-text', !R.showZh);
     if (it) $('#radioScopeLabel').textContent = `${it.stageName || (rStage ? rStage.stageName : '')} · 第${it.part}部分${title ? ' · ' + title : ''}`;
