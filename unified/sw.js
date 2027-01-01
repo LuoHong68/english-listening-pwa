@@ -4,29 +4,41 @@
  * - 音频：独立缓存 m1-unified-audio-v1（缓存优先；带 Range 请求从缓存切片返回 206）
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v11';
+const SHELL_CACHE = 'm1-unified-shell-v12';
 const DATA_CACHE = 'm1-unified-data-v1';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 // 安装时只预缓存很小的页面外壳与阶段摘要；课程数据首次用到时按需缓存
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=11',
-  'core-logic.js?v=11',
-  'radio-logic.js?v=11',
-  'dictation-logic.js?v=11',
-  'app.js?v=11',
+  'app.css?v=12',
+  'core-logic.js?v=12',
+  'radio-logic.js?v=12',
+  'dictation-logic.js?v=12',
+  'app.js?v=12',
   'data/stages_summary.json',
   'data/samples.json',
+  'data/resources.json',
+  'data/stage1.json',
   'manifest.webmanifest',
 ];
 
+function addWithTimeout(cache, url, ms) {
+  return new Promise(resolve => {
+    let done = false;
+    const timer = setTimeout(() => { if (!done) { done = true; resolve(false); } }, ms);
+    cache.add(url).then(() => { if (!done) { done = true; clearTimeout(timer); resolve(true); } },
+      () => { if (!done) { done = true; clearTimeout(timer); resolve(false); } });
+  });
+}
+
 self.addEventListener('install', event => {
-  event.waitUntil(
-    caches.open(SHELL_CACHE)
-      .then(cache => Promise.all(SHELL.map(u => cache.add(u).catch(() => {}))))
-      .then(() => self.skipWaiting())
-  );
+  event.waitUntil((async () => {
+    const cache = await caches.open(SHELL_CACHE);
+    // 只预缓存页面外壳 + 首页必需的小数据（约 0.5MB 内）；大阶段数据按需缓存，避免安装卡住
+    await Promise.all(SHELL.map(u => addWithTimeout(cache, u, 15000)));
+    await self.skipWaiting();
+  })());
 });
 
 async function migrateDataFromShells(keys) {
@@ -128,16 +140,13 @@ async function serveData(req) {
   const cache = await caches.open(DATA_CACHE);
   const hit = await cache.match(req, { ignoreSearch: true });
   if (hit) return hit;
-  try {
-    const res = await fetch(req, { cache: 'no-store' });
-    if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-    return res;
-  } catch (e) {
-    const shell = await caches.open(SHELL_CACHE);
-    const fb = await shell.match(req, { ignoreSearch: true });
-    if (fb) return fb;
-    throw e;
-  }
+  // 首页必需数据（stage1/resources/summary/samples）也预热在外壳缓存里：优先返回，保证秒开且可离线
+  const shell = await caches.open(SHELL_CACHE);
+  const sh = await shell.match(req, { ignoreSearch: true });
+  if (sh) return sh;
+  const res = await fetch(req, { cache: 'no-store' });
+  if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+  return res;
 }
 
 self.addEventListener('fetch', event => {

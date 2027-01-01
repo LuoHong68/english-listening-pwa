@@ -66,7 +66,23 @@ const S = {
 function stageById(id) { return (id && S.stageMap[id]) || null; }
 function homeStage() { return stageById(S.homeStageId || 'stage1') || stageById('stage1'); }
 function stageSummaryById(id) { return (S.stageSummaries || []).find(x => x.stageId === id) || null; }
-function loadJson(url) { return fetch(url).then(r => { if (!r.ok) throw new Error(url + ' http ' + r.status); return r.json(); }); }
+async function fetchJsonOnce(url, timeoutMs) {
+  const ctrl = new AbortController();
+  const tm = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs || 25000);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal, cache: 'no-store' });
+    if (!r.ok) throw new Error(url + ' http ' + r.status);
+    return await r.json();
+  } finally { clearTimeout(tm); }
+}
+async function loadJson(url, timeoutMs) {
+  let err;
+  for (let i = 0; i < 2; i++) {
+    try { return await fetchJsonOnce(url, timeoutMs || 25000); }
+    catch (e) { err = e; if (i === 0) await new Promise(r => setTimeout(r, 700)); }
+  }
+  throw err;
+}
 function ensureResourceTable(url) {
   if (S.resourceTablesLoaded[url]) return Promise.resolve();
   if (S.resourceLoadPromises[url]) return S.resourceLoadPromises[url];
@@ -2890,6 +2906,7 @@ async function boot() {
       navigator.serviceWorker.ready.then(() => updateVersionMeta()).catch(() => {});
       navigator.serviceWorker.addEventListener('controllerchange', () => updateVersionMeta());
     }
+    const bootOv = $('#bootOverlay'); if (bootOv) bootOv.classList.add('hidden');
     document.documentElement.dataset.ready = '1';
     // 保留上次首页阶段：后台加载对应阶段数据，加载完成后若仍停留在首页再切回
     if (savedStage && savedStage !== 'stage1') {
@@ -2898,7 +2915,14 @@ async function boot() {
       }).catch(() => {});
     }
   } catch (e) {
-    document.body.innerHTML = '<p style="padding:24px">加载课程数据失败：' + escapeHtml(e.message || e) + '。请通过本地服务器打开应用目录，不要直接双击 HTML。</p>';
+    const ov = $('#bootOverlay');
+    if (ov) {
+      ov.classList.remove('hidden');
+      ov.innerHTML = '<div class="boot-card">加载课程数据失败<div class="boot-sub">' + escapeHtml(e.message || e) + '<br>请检查网络后重试</div><button type="button" id="bootRetryBtn">重新加载</button></div>';
+      const btn = $('#bootRetryBtn'); if (btn) btn.addEventListener('click', () => location.reload());
+    } else {
+      document.body.innerHTML = '<p style="padding:24px">加载课程数据失败：' + escapeHtml(e.message || e) + '。请检查网络后重新加载。</p>';
+    }
   }
 }
 boot();
