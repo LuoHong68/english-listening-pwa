@@ -1270,14 +1270,23 @@ function radioScopeIds() {
 }
 function radioPopulateScopes() {
   const sel = $('#radioScope'); if (!sel) return;
-  sel.innerHTML = radioScopeIds().map(id => {
-    const n = id === 'all' ? buildRadioBaseItems('all').length : (S.scopes[id] || []).length;
-    let label;
-    if (id === 'all') label = `全部阶段 (${n})`;
-    else if (id === 'samples') label = `阶段 2/3 验收样本 (${n})`;
-    else label = scopeLabelOf(id) + ` (${n})`;
-    return `<option value="${id}">${escapeHtml(label)}</option>`;
-  }).join('');
+  const sums = (S.stageSummaries && S.stageSummaries.length) ? S.stageSummaries.slice() : S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, total: st.stats.total }));
+  sums.sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId));
+  const opts = [];
+  const allLoaded = STAGE_ORDER.every(id => !!stageById(id));
+  const allCount = (allLoaded && S.scopes.all) ? S.scopes.all.length : sums.reduce((a, x) => a + Number(x.total || 0), 0);
+  opts.push({ id: 'all', label: `全部阶段 (${allCount})` });
+  sums.forEach(sm => {
+    const st = stageById(sm.stageId);
+    const n = st && S.scopes[st.stageId] ? S.scopes[st.stageId].length : Number(sm.total || 0);
+    opts.push({ id: sm.stageId, label: `整个${sm.stageName} (${n})` });
+  });
+  S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => {
+    ['A', 'B'].forEach(m => { const k = moduleScopeFor(st.stageId, m); if (S.scopes[k]) opts.push({ id: k, label: scopeLabelOf(k) + ` (${S.scopes[k].length})` }); });
+    (st.parts || []).slice().sort((a, b) => a.part - b.part).forEach(pr => { const k = partScopeFor(st.stageId, pr.part); opts.push({ id: k, label: scopeLabelOf(k) + ` (${(S.scopes[k] || []).length})` }); });
+  });
+  if (S.scopes.samples) opts.push({ id: 'samples', label: `阶段 2/3 验收样本 (${S.scopes.samples.length})` });
+  sel.innerHTML = opts.map(o => `<option value="${o.id}">${escapeHtml(o.label)}</option>`).join('');
 }
 function radioApplyPrefs(p) {
   const q = p || {};
@@ -1667,11 +1676,19 @@ function radioApplyState(s, opts) {
 function radioSelectPart(scopeId) { loadRadioScope(scopeId, R.diffFilter, {}); radioRender(); }
 async function openRadio(scopeId, opts) {
   opts = opts || {};
-  try { await withLoadNotice('正在加载随身听内容…', ensureAllStagesLoaded); }
-  catch (e) { toast('加载失败：' + (e.message || e)); return; }
+  scopeId = scopeId || S.homeStageId || 'stage1';
+  const needStages = [];
+  if (scopeId === 'all') STAGE_ORDER.forEach(id => needStages.push(id));
+  else { const sid0 = scopeStageId(scopeId); if (sid0) needStages.push(sid0); }
+  try {
+    await withLoadNotice('正在加载随身听内容…', async () => {
+      for (const id of needStages) { if (!stageById(id)) await ensureStageLoaded(id); }
+      if (scopeId === 'all') rebuildAllScope();
+    });
+  } catch (e) { toast('加载失败：' + (e.message || e)); return; }
   radioPopulateScopes();
-  scopeId = scopeId || (S.scopes['all'] ? 'all' : 'stage1');
-  if (!S.scopes[scopeId]) scopeId = S.scopes['all'] ? 'all' : 'stage1';
+  if (!S.scopes[scopeId]) scopeId = S.scopes[S.homeStageId] ? S.homeStageId : 'stage1';
+  if (!S.scopes[scopeId]) { toast('这个范围暂无课程'); return; }
   stopPreview(); stopAudio(); try { recAudio.pause(); } catch (e) {}
   if (recorder && recorder.state === 'recording') stopRec();
   R.immersive = false; R.playing = false; R.status = 'idle'; R.sessionStarted = false; R.showResume = false; R.emptyPrompt = false;
@@ -1682,8 +1699,14 @@ async function openRadio(scopeId, opts) {
   const screen = $('#screen'); if (screen) screen.dataset.page = 'radio';
   radioLoadPrefs();
   const gs = currentRadioSavedState();
-  const allowResume = (scopeId === 'all' || scopeId === 'stage1') && !opts.explicitPart && !opts.noResume;
+  const allowResume = (scopeId === 'all' || /^stage[1-8]$/.test(scopeId || '')) && !opts.explicitPart && !opts.noResume;
+  let gsUsable = false;
   if (allowResume && gs) {
+    if (gs.scopeId === 'all') gsUsable = STAGE_ORDER.every(id => !!stageById(id));
+    else if (gs.scopeId === 'samples') gsUsable = true;
+    else { const gsid = scopeStageId(gs.scopeId); gsUsable = !!(gsid && stageById(gsid)); }
+  }
+  if (allowResume && gs && gsUsable) {
     radioApplyPrefs(Object.assign({}, gs, { _fromState: true }));
     R.scopeId = gs.scopeId && S.scopes[gs.scopeId] ? gs.scopeId : (S.scopes['all'] ? 'all' : 'stage1');
     R.diffFilter = ['all','none','easy','normal','hard'].indexOf(gs.diffFilter) >= 0 ? gs.diffFilter : 'all';
@@ -1768,7 +1791,17 @@ function radioApplyFilter(v, fromChange) {
   if (wasPlaying && ok && R.items.length) { R.playing = true; R.status = 'playing'; R.token++; radioSaveGlobal('playing'); radioRender(); radioLoop(); }
   else { R.status = ok ? 'idle' : 'idle'; R.playing = false; radioRender(); }
 }
-function radioApplyScope(scopeId) {
+async function radioApplyScope(scopeId) {
+  if (!S.scopes[scopeId]) {
+    try {
+      await withLoadNotice('正在加载所选范围…', async () => {
+        if (scopeId === 'all') await ensureAllStagesLoaded();
+        else { const sid = scopeStageId(scopeId); if (sid && !stageById(sid)) await ensureStageLoaded(sid); }
+        if (scopeId === 'all') rebuildAllScope();
+      });
+      radioPopulateScopes();
+    } catch (e) { toast('加载失败：' + (e.message || e)); radioPopulateScopes(); return; }
+  }
   if (!S.scopes[scopeId]) return;
   const wasPlaying = R.playing;
   if (wasPlaying) radioStop();
@@ -1793,7 +1826,7 @@ function radioSetDifficulty(diff, silent) {
 }
 function bindRadioEvents() {
   radioLoadPrefs();
-  $('#enterRadio').addEventListener('click', () => openRadio('all'));
+  $('#enterRadio').addEventListener('click', () => openRadio(S.homeStageId || 'stage1'));
   $('#closeRadio').addEventListener('click', closeRadio);
   $('#radioSettingsBtn').addEventListener('click', radioSettingsOpen);
   $('#radioCourseTrigger').addEventListener('click', radioSettingsOpen);
