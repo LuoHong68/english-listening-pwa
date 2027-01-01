@@ -4,18 +4,18 @@
  * - 音频：独立缓存 m1-unified-audio-v1（缓存优先；带 Range 请求从缓存切片返回 206）
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v12';
+const SHELL_CACHE = 'm1-unified-shell-v13';
 const DATA_CACHE = 'm1-unified-data-v1';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
 // 安装时只预缓存很小的页面外壳与阶段摘要；课程数据首次用到时按需缓存
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=12',
-  'core-logic.js?v=12',
-  'radio-logic.js?v=12',
-  'dictation-logic.js?v=12',
-  'app.js?v=12',
+  'app.css?v=13',
+  'core-logic.js?v=13',
+  'radio-logic.js?v=13',
+  'dictation-logic.js?v=13',
+  'app.js?v=13',
   'data/stages_summary.json',
   'data/samples.json',
   'data/resources.json',
@@ -23,20 +23,11 @@ const SHELL = [
   'manifest.webmanifest',
 ];
 
-function addWithTimeout(cache, url, ms) {
-  return new Promise(resolve => {
-    let done = false;
-    const timer = setTimeout(() => { if (!done) { done = true; resolve(false); } }, ms);
-    cache.add(url).then(() => { if (!done) { done = true; clearTimeout(timer); resolve(true); } },
-      () => { if (!done) { done = true; clearTimeout(timer); resolve(false); } });
-  });
-}
-
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    // 只预缓存页面外壳 + 首页必需的小数据（约 0.5MB 内）；大阶段数据按需缓存，避免安装卡住
-    await Promise.all(SHELL.map(u => addWithTimeout(cache, u, 15000)));
+    // 必须全部核心文件成功写入后才安装完成；任一失败/超时则安装失败，保留旧版可用缓存，绝不激活半残外壳
+    await cache.addAll(SHELL);
     await self.skipWaiting();
   })());
 });
@@ -61,8 +52,16 @@ async function migrateDataFromShells(keys) {
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
-    try { await migrateDataFromShells(keys); } catch (e) {}
-    await Promise.all(keys.filter(k => k.startsWith('m1-unified-shell-') && k !== SHELL_CACHE).map(k => caches.delete(k)));
+    let complete = false;
+    try {
+      const cur = await caches.open(SHELL_CACHE);
+      const checks = await Promise.all(SHELL.map(u => cur.match(u, { ignoreSearch: true }).then(x => !!x)));
+      complete = checks.every(Boolean);
+    } catch (e) { complete = false; }
+    if (complete) {
+      try { await migrateDataFromShells(keys); } catch (e) {}
+      await Promise.all(keys.filter(k => k.startsWith('m1-unified-shell-') && k !== SHELL_CACHE).map(k => caches.delete(k)));
+    }
     await self.clients.claim();
   })());
 });
