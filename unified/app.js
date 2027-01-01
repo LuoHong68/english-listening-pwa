@@ -52,15 +52,67 @@ function writeJsonLS(key, val) { try { localStorage.setItem(key, JSON.stringify(
 /* ---------- 全局状态 ---------- */
 const LS_UI='m1_ui_prefs_v1', LS_FILTERS='m1_practice_filter_v1', LS_MORE='m1_more_expanded_v1', LS_OFFLINE='m1_offline_queue_v1', LS_LAST_SCOPE='m1_last_scope_v1';
 const LS_HOME_STAGE = 'm1_home_stage_v1';
+const STAGE_ORDER = ['stage1', 'stage2', 'stage3', 'stage4'];
+const STAGE_DATA_FILES = { stage1: 'data/stage1.json', stage2: 'data/stage2.json', stage3: 'data/stage3.json', stage4: 'data/stage4.json' };
+const STAGE_RESOURCE_FILES = { stage1: 'data/resources.json', stage2: 'data/resources_s23.json', stage3: 'data/resources_s23.json', stage4: 'data/resources_s4.json' };
 const S = {
-  stage: null, stages: [], stageMap: {}, resources: null, samples: null, scopes: {}, legacyMap: {},
+  stage: null, stages: [], stageMap: {}, stageSummaries: [], stageLoadPromises: {}, resourceLoadPromises: {}, resourceTablesLoaded: {},
+  resources: null, samples: null, scopes: {}, legacyMap: {},
   homeStageId: 'stage1', catalogStageId: 'stage1', offlineStageId: 'stage1',
   view: 'home', backTarget: null, catalogPart: null, catalogFilter: 'all', catalogQuery: '',
   practice: { scopeId: null, items: [], idx: 0, isSpeed: false, diffFilter: 'all', direction: 'en2zh', more: false, hideText: false },
   ui: { size: 'normal', theme: 'light' },
 };
-function stageById(id) { return (id && S.stageMap[id]) || S.stage || S.stages[0] || null; }
-function homeStage() { return stageById(S.homeStageId || 'stage1'); }
+function stageById(id) { return (id && S.stageMap[id]) || null; }
+function homeStage() { return stageById(S.homeStageId || 'stage1') || stageById('stage1'); }
+function stageSummaryById(id) { return (S.stageSummaries || []).find(x => x.stageId === id) || null; }
+function loadJson(url) { return fetch(url).then(r => { if (!r.ok) throw new Error(url + ' http ' + r.status); return r.json(); }); }
+function ensureResourceTable(url) {
+  if (S.resourceTablesLoaded[url]) return Promise.resolve();
+  if (S.resourceLoadPromises[url]) return S.resourceLoadPromises[url];
+  const p = loadJson(url).then(j => {
+    if (!S.resources) S.resources = { schema: j.schema, resourceVersion: j.resourceVersion, voiceConfig: j.voiceConfig, resources: {} };
+    if (!S.resources.resources) S.resources.resources = {};
+    if (!S.resources.voiceConfig && j.voiceConfig) S.resources.voiceConfig = j.voiceConfig;
+    Object.assign(S.resources.resources, j.resources || {});
+    S.resourceTablesLoaded[url] = true;
+  }).finally(() => { delete S.resourceLoadPromises[url]; });
+  S.resourceLoadPromises[url] = p;
+  return p;
+}
+function rebuildAllScope() {
+  const out = [];
+  S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => { radioWholeStageItems(st.stageId).forEach(it => out.push(it)); });
+  S.scopes.all = out;
+}
+async function ensureStageLoaded(stageId) {
+  if (S.stageMap[stageId]) return S.stageMap[stageId];
+  if (S.stageLoadPromises[stageId]) return S.stageLoadPromises[stageId];
+  const p = (async () => {
+    const dataUrl = STAGE_DATA_FILES[stageId];
+    if (!dataUrl) throw new Error('未知阶段 ' + stageId);
+    await ensureResourceTable(STAGE_RESOURCE_FILES[stageId]);
+    const st = await loadJson(dataUrl);
+    S.stageMap[stageId] = st;
+    S.stages = Object.keys(S.stageMap).map(id => S.stageMap[id]).sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId));
+    const sc = CoreLogic.buildScopeLists(st, st.stageId === 'stage1' ? S.samples : null);
+    Object.assign(S.scopes, sc);
+    rebuildAllScope();
+    if (stageId === S.homeStageId) S.stage = st;
+    return st;
+  })();
+  S.stageLoadPromises[stageId] = p;
+  try { return await p; } finally { delete S.stageLoadPromises[stageId]; }
+}
+async function ensureAllStagesLoaded() {
+  const remain = STAGE_ORDER.filter(id => !S.stageMap[id]);
+  for (const id of remain) await ensureStageLoaded(id);
+  if (!S.scopes.all || !S.scopes.all.length) rebuildAllScope();
+}
+async function withLoadNotice(msg, fn) {
+  toastBusy(msg);
+  try { return await fn(); } finally { toastBusyEnd(); }
+}
 function stageNumOf(id) { const m = /stage(\d+)/.exec(id || ''); return m ? Number(m[1]) : 1; }
 function stageIdOfNum(n) { return 'stage' + Number(n || 1); }
 function scopeStageId(scopeId) { return CoreLogic.stageIdOfScope(scopeId); }
@@ -134,6 +186,15 @@ function toast(msg) {
   t.textContent = msg; t.hidden = false;
   clearTimeout(t._tm);
   t._tm = setTimeout(() => { t.hidden = true; }, 2200);
+}
+function toastBusy(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  clearTimeout(t._tm); t._tm = null;
+}
+function toastBusyEnd() {
+  const t = $('#toast');
+  if (!t._tm) t.hidden = true;
 }
 const RAW_TYPE = { word: '单词', phrase: '短语', sentence: '句子' };
 function moduleLabel(it) {
@@ -372,8 +433,13 @@ function goBack() {
   S.backTarget = null; setView('home');
 }
 function openParts() { stopAudio(); setView('parts'); }
-function openPractice(scopeId, startId, opts) {
+async function openPractice(scopeId, startId, opts) {
   opts = opts || {};
+  const needSid = scopeStageId(scopeId);
+  if (needSid && !S.scopes[scopeId]) {
+    try { await withLoadNotice('正在加载课程…', () => ensureStageLoaded(needSid)); }
+    catch (e) { toast('加载失败：' + (e.message || e)); return; }
+  }
   if (recorder && recorder.state === 'recording') stopRec();
   stopPreview(); stopAudio();
   const baseScope = scopeId;
@@ -547,9 +613,14 @@ function bindPartsEvents() {
 }
 
 /* ---------- 课程目录 ---------- */
-function openCatalog(part, stageId) {
+async function openCatalog(part, stageId) {
+  const sid = stageId || S.homeStageId || 'stage1';
+  if (!stageById(sid)) {
+    try { await withLoadNotice('正在加载课程目录…', () => ensureStageLoaded(sid)); }
+    catch (e) { toast('加载失败：' + (e.message || e)); return; }
+  }
   stopAudio(); try { recAudio.pause(); } catch (e) {}
-  S.catalogStageId = stageId || S.homeStageId || 'stage1';
+  S.catalogStageId = sid;
   S.catalogPart = part; S.catalogFilter = 'all'; S.catalogQuery = '';
   const si = $('#catalogSearch'); if (si) si.value = '';
   setView('catalog');
@@ -941,8 +1012,14 @@ function bindPracticeEvents() {
   });
   window.addEventListener('resize', () => { fitSpeedWord(); });
 }
-function openCourseSwitcher() {
+async function openCourseSwitcher() {
   if (!S.practice.items.length) return;
+  closeAllPanels();
+  const listEl = $('#switcherList');
+  if (listEl) listEl.innerHTML = '<div class="note" style="padding:14px">正在加载课程列表…</div>';
+  $('#courseSwitcher').hidden = false;
+  try { await withLoadNotice('正在加载课程列表…', ensureAllStagesLoaded); }
+  catch (e) { if (listEl) listEl.innerHTML = '<div class="note bad" style="padding:14px">加载失败，请检查网络后重试</div>'; return; }
   const it = S.practice.items[S.practice.idx];
   const isPartScope = scopeIsPart(S.practice.scopeId || '');
   const note = $('#switcherScopeNote');
@@ -967,7 +1044,7 @@ function openCourseSwitcher() {
     }).join('');
   });
   $('#switcherList').innerHTML = html;
-  closeAllPanels(); $('#courseSwitcher').hidden = false;
+  $('#courseSwitcher').hidden = false;
 }
 function switchPracticeToPart(partNo, targetStageId) {
   const isSpeed = S.practice.isSpeed;
@@ -1019,7 +1096,7 @@ async function buildBackup() {
   const s1 = stageById('stage1');
   return CoreLogic.exportBackup(records, readPracticePos(), readRadioStates(), {
     appVersion: APP_VERSION, courseVersion: s1 ? s1.courseVersion : '', indexVersion: s1 ? s1.indexVersion : null,
-    stages: S.stages.map(x => ({ stageId: x.stageId, stageName: x.stageName, courseVersion: x.courseVersion, indexVersion: x.indexVersion, total: x.stats.total })),
+    stages: ((S.stageSummaries && S.stageSummaries.length) ? S.stageSummaries : S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, courseVersion: st.courseVersion, indexVersion: st.indexVersion, total: st.stats.total }))).map(x => ({ stageId: x.stageId, stageName: x.stageName, courseVersion: x.courseVersion, indexVersion: x.indexVersion, total: x.total })),
   });
 }
 async function openRecords() {
@@ -1572,8 +1649,11 @@ function radioApplyState(s, opts) {
   }
 }
 function radioSelectPart(scopeId) { loadRadioScope(scopeId, R.diffFilter, {}); radioRender(); }
-function openRadio(scopeId, opts) {
+async function openRadio(scopeId, opts) {
   opts = opts || {};
+  try { await withLoadNotice('正在加载随身听内容…', ensureAllStagesLoaded); }
+  catch (e) { toast('加载失败：' + (e.message || e)); return; }
+  radioPopulateScopes();
   scopeId = scopeId || (S.scopes['all'] ? 'all' : 'stage1');
   if (!S.scopes[scopeId]) scopeId = S.scopes['all'] ? 'all' : 'stage1';
   stopPreview(); stopAudio(); try { recAudio.pause(); } catch (e) {}
@@ -2068,7 +2148,7 @@ function offlineLoad() {
       const part = Number(e && (e.partNo !== undefined ? e.partNo : e.part));
       const sid = Number(e && e.stageId) || 1;
       const st = stageById(stageIdOfNum(sid));
-      if (!st || !st.parts.some(p => p.part === part)) return;
+      if (st && !st.parts.some(p => p.part === part)) return;
       const key = sid + '-' + part;
       if (seen.has(key)) return;
       seen.add(key);
@@ -2102,7 +2182,14 @@ async function cachedUrlSet() {
   if (!offlineSupported()) return null;
   const cache = await caches.open(AUDIO_CACHE);
   const keys = await cache.keys();
-  return new Set(keys.map(r => r.url));
+  const set = new Set();
+  keys.forEach(r => { try { set.add(new URL(r.url).pathname); } catch (e) {} });
+  return set;
+}
+function resPath(id) {
+  const r = resourceFor(id); if (!r || !r.file) return '';
+  if (!S._basePath) S._basePath = new URL('./', location.href).pathname;
+  return S._basePath + r.file;
 }
 async function computeOfflineStatus(voiceIds, stageId, cachedSet) {
   const vids = voiceIds || offlineVoiceIds();
@@ -2116,11 +2203,11 @@ async function computeOfflineStatus(voiceIds, stageId, cachedSet) {
   (st.parts || []).forEach(p => {
     const ids = partResourceIds(p.part, sid, vids);
     let have = 0;
-    ids.forEach(id => { if (set.has(urlForRes(id))) have++; });
+    ids.forEach(id => { const rp = resPath(id); if (rp && set.has(rp)) have++; });
     parts[p.part] = { total: ids.length, have: have, complete: ids.length > 0 && have === ids.length };
   });
   const allIds = allStageResourceIds(sid);
-  let allHave = 0; allIds.forEach(id => { if (set.has(urlForRes(id))) allHave++; });
+  let allHave = 0; allIds.forEach(id => { const rp = resPath(id); if (rp && set.has(rp)) allHave++; });
   return { supported: true, voiceIds: vids, stageId: sid, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
 }
 function offlineSummaryHTML(stageId) {
@@ -2169,24 +2256,28 @@ function updateOfflineHomeUI() {
   el.className = (s.all.complete && !q.length) ? 'ok' : (OFFLINE.running ? 'warn' : '');
   const hp = $('#homeStagePill'); // no-op
 }
-async function refreshOfflineStatus() {
+async function refreshOfflineStatus(stageId) {
   const seq = ++OFFLINE.refreshSeq;
   if (!OFFLINE.loaded) offlineLoad();
-  if ((S.view === 'home' || S.view === 'parts') && $('#offlinePanel').hidden) S.offlineStageId = S.homeStageId || 'stage1';
-  const map = {};
-  if (!offlineSupported()) {
-    S.stages.forEach(st => { map[st.stageId] = { supported: false, voiceIds: offlineVoiceIds(), stageId: st.stageId, parts: {}, all: { complete: false, have: 0, total: 0 } }; });
-  } else {
+  let sid = stageId;
+  if ((S.view === 'home' || S.view === 'parts') && $('#offlinePanel').hidden) {
+    S.offlineStageId = S.homeStageId || 'stage1';
+    sid = S.offlineStageId;
+  }
+  if (!sid) sid = (!$('#offlinePanel').hidden ? (S.offlineStageId || S.homeStageId) : (S.homeStageId || 'stage1')) || 'stage1';
+  const st = stageById(sid);
+  const baseEmpty = { supported: offlineSupported(), voiceIds: offlineVoiceIds(), stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
+  let status;
+  if (!st || !offlineSupported()) status = baseEmpty;
+  else {
     let set = null;
     try { set = await cachedUrlSet(); } catch (e) { set = null; }
-    for (const st of S.stages) {
-      map[st.stageId] = set ? await computeOfflineStatus(offlineVoiceIds(), st.stageId, set)
-        : { supported: false, voiceIds: offlineVoiceIds(), stageId: st.stageId, parts: {}, all: { complete: false, have: 0, total: 0 } };
-    }
+    status = set ? await computeOfflineStatus(offlineVoiceIds(), sid, set) : Object.assign({}, baseEmpty, { supported: false });
   }
   if (seq !== OFFLINE.refreshSeq) return; // 已有更新的刷新（如删除全部离线）覆盖本次结果
-  OFFLINE.statusMap = map;
-  OFFLINE.status = map[S.offlineStageId] || map[S.homeStageId] || map.stage1 || null;
+  OFFLINE.statusMap = OFFLINE.statusMap || {};
+  OFFLINE.statusMap[sid] = status;
+  OFFLINE.status = status;
   updateOfflineHomeUI();
   if (S.view === 'parts') renderPartsList();
   if (!$('#offlinePanel').hidden) renderOfflinePanel();
@@ -2507,14 +2598,16 @@ async function deleteAllOffline() {
   if (S.view === 'home') renderHome();
   if (S.view === 'parts') renderPartsList();
 }
-function openOffline() {
+async function openOffline() {
   closeAllPanels();
   if (!OFFLINE.loaded) offlineLoad();
   S.offlineStageId = S.homeStageId || 'stage1';
-  OFFLINE.status = offlineStageStatus(S.offlineStageId);
   $('#offlinePanel').hidden = false;
+  const sumEl = $('#offlineSummary'); if (sumEl) sumEl.textContent = '正在加载离线资源…';
+  try { await withLoadNotice('正在加载离线资源…', ensureAllStagesLoaded); }
+  catch (e) { if (sumEl) sumEl.textContent = '加载失败，请检查网络后重试'; return; }
   renderOfflinePanel();
-  refreshOfflineStatus();
+  refreshOfflineStatus(S.offlineStageId);
 }
 function bindOfflineEvents() {
   $('#offlineBtn').addEventListener('click', openOffline);
@@ -2526,11 +2619,12 @@ function bindOfflineEvents() {
   $('#offlineRepairBtn').addEventListener('click', () => offlineRepair(S.offlineStageId || S.homeStageId));
   $('#deleteAllBtn').addEventListener('click', deleteAllOffline);
   const tabs = $('#offlineStageTabs');
-  if (tabs) tabs.addEventListener('click', e => {
+  if (tabs) tabs.addEventListener('click', async e => {
     const b = e.target.closest('[data-ostage]'); if (!b) return;
     S.offlineStageId = b.dataset.ostage;
-    OFFLINE.status = offlineStageStatus(S.offlineStageId);
+    OFFLINE.status = offlineStageStatus(S.offlineStageId) || null;
     offlineUpdateUI();
+    await refreshOfflineStatus(S.offlineStageId);
   });
   $('#offlinePartsList').addEventListener('click', async e => {
     const rt = e.target.closest('[data-oretry]');
@@ -2669,7 +2763,7 @@ function exposeDebug() {
       radioAudio: { paused: radioAudio.paused, currentTime: radioAudio.currentTime, playbackRate: radioAudio.playbackRate, preservesPitch: radioAudio.preservesPitch, src: radioAudio.src ? radioAudio.src.split('/').slice(-3).join('/') : '', path: lastRadioPath, error: radioAudio.error ? radioAudio.error.code : null },
       scopes: Object.fromEntries(Object.keys(S.scopes).map(k => [k, S.scopes[k].length])),
       homeStageId: S.homeStageId,
-      stages: S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, total: st.stats.total, aOnly: st.stats.aOnly, bOnly: st.stats.bOnly, parts: st.parts.length, courseVersion: st.courseVersion, indexVersion: st.indexVersion })),
+      stages: ((S.stageSummaries && S.stageSummaries.length) ? S.stageSummaries : S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, total: st.stats.total, aOnly: st.stats.aOnly, bOnly: st.stats.bOnly, parts: st.parts.length, courseVersion: st.courseVersion, indexVersion: st.indexVersion }))).map(x => ({ stageId: x.stageId, stageName: x.stageName, total: x.total, aOnly: x.aOnly, bOnly: x.bOnly, parts: x.parts, courseVersion: x.courseVersion, indexVersion: x.indexVersion })),
       courseVersion: homeStage() ? homeStage().courseVersion : null,
       indexVersion: homeStage() ? homeStage().indexVersion : null,
       stats: homeStage() ? homeStage().stats : null,
@@ -2682,7 +2776,12 @@ function exposeDebug() {
     downloadPart: enqueuePart, downloadAll: enqueueAll, deletePart, deleteAllOffline, refreshOfflineStatus,
     enqueuePart, enqueueAll, offlinePauseToggle, offlineResume, offlineRepair,
     renderHome, radioRender, closeAllPanels, closeRadio, setHomeStage,
-    radioSet: (scopeId, diffFilter, idx, method) => {
+    radioSet: async (scopeId, diffFilter, idx, method) => {
+      if (!S.scopes[scopeId]) {
+        const sid = scopeId === 'all' ? null : scopeStageId(scopeId);
+        try { if (scopeId === 'all') await ensureAllStagesLoaded(); else if (sid) { await ensureStageLoaded(sid); radioPopulateScopes(); } }
+        catch (e) { return false; }
+      }
       if (!S.scopes[scopeId]) return false;
       if (RADIO_METHOD_NAMES[method]) R.method = method;
       R.scopeId = scopeId;
@@ -2701,15 +2800,21 @@ function exposeDebug() {
 /* ---------- 多阶段首页切换 ---------- */
 function renderStageSheet() {
   const el = $('#stageSheetList'); if (!el) return;
-  el.innerHTML = S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).map(st => {
+  const list = (S.stageSummaries && S.stageSummaries.length) ? S.stageSummaries : S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, parts: st.parts.length, total: st.stats.total, aOnly: st.stats.aOnly, bOnly: st.stats.bOnly, courseVersion: st.courseVersion, indexVersion: st.indexVersion }));
+  el.innerHTML = list.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).map(st => {
     const on = st.stageId === S.homeStageId;
     return `<button class="sheet-row stage-option" data-pickstage="${st.stageId}" style="width:100%;text-align:left;min-height:58px;background:${on ? 'var(--primary-soft)' : 'transparent'};border-radius:14px;padding:0 12px">
-      <span><span style="font-weight:700;font-size:15px">${escapeHtml(st.stageName)} <span class="note">${st.parts.length} 个部分</span></span><br><span class="note">${st.stats.total.toLocaleString()} 条 · 速练 ${st.stats.aOnly} · 精练 ${st.stats.bOnly} · 已收录</span></span>
+      <span><span style="font-weight:700;font-size:15px">${escapeHtml(st.stageName)} <span class="note">${st.parts} 个部分</span></span><br><span class="note">${Number(st.total).toLocaleString()} 条 · 速练 ${st.aOnly} · 精练 ${st.bOnly} · 已收录</span></span>
       <span class="sheet-done" style="padding:0">${on ? '✓' : '›'}</span></button>`;
   }).join('');
 }
-function setHomeStage(stageId, opts) {
-  const st = stageById(stageId); if (!st) return;
+async function setHomeStage(stageId, opts) {
+  let st = stageById(stageId);
+  if (!st) {
+    try { await withLoadNotice('正在加载阶段课程…', () => ensureStageLoaded(stageId)); st = stageById(stageId); }
+    catch (e) { toast('加载失败：' + (e.message || e)); return; }
+  }
+  if (!st) return;
   S.homeStageId = st.stageId; S.stage = st; S.offlineStageId = st.stageId;
   writeJsonLS(LS_HOME_STAGE, st.stageId);
   const ss = $('#stageSheet'); if (ss) ss.hidden = true;
@@ -2756,47 +2861,42 @@ async function boot() {
   bindOfflineEvents();
   loadPracticeRate();
   try {
-    const [stage1, stage2, stage3, stage4, resources, res23, res4, samples, storedRecords] = await Promise.all([
-      fetch('data/stage1.json').then(r => { if (!r.ok) throw new Error('stage1 http ' + r.status); return r.json(); }),
-      fetch('data/stage2.json').then(r => { if (!r.ok) throw new Error('stage2 http ' + r.status); return r.json(); }),
-      fetch('data/stage3.json').then(r => { if (!r.ok) throw new Error('stage3 http ' + r.status); return r.json(); }),
-      fetch('data/stage4.json').then(r => { if (!r.ok) throw new Error('stage4 http ' + r.status); return r.json(); }),
-      fetch('data/resources.json').then(r => { if (!r.ok) throw new Error('resources http ' + r.status); return r.json(); }),
-      fetch('data/resources_s23.json').then(r => { if (!r.ok) throw new Error('resources_s23 http ' + r.status); return r.json(); }).catch(() => null),
-      fetch('data/resources_s4.json').then(r => { if (!r.ok) throw new Error('resources_s4 http ' + r.status); return r.json(); }).catch(() => null),
-      fetch('data/samples.json').then(r => { if (!r.ok) throw new Error('samples http ' + r.status); return r.json(); }),
+    const [summaries, resources, samples, storedRecords] = await Promise.all([
+      loadJson('data/stages_summary.json').catch(() => []),
+      loadJson('data/resources.json'),
+      loadJson('data/samples.json'),
       storeAll().catch(() => []),
     ]);
-    S.stages = [stage1, stage2, stage3, stage4].sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId));
-    S.stageMap = {}; S.stages.forEach(st => { S.stageMap[st.stageId] = st; });
+    S.stageSummaries = Array.isArray(summaries) ? summaries : [];
     S.resources = { schema: resources.schema, resourceVersion: resources.resourceVersion, voiceConfig: resources.voiceConfig,
-      resources: Object.assign({}, resources.resources, (res23 && res23.resources) || {}, (res4 && res4.resources) || {}) };
+      resources: Object.assign({}, resources.resources || {}) };
+    S.resourceTablesLoaded['data/resources.json'] = true;
     S.samples = samples;
+    S.stageMap = {}; S.stages = []; S.scopes = {}; S.stageLoadPromises = {}; S.resourceLoadPromises = {};
     const savedStage = readJsonLS(LS_HOME_STAGE, 'stage1');
-    S.homeStageId = S.stageMap[savedStage] ? savedStage : 'stage1';
-    S.catalogStageId = S.homeStageId;
-    S.offlineStageId = S.homeStageId;
-    S.stage = homeStage();
+    S.homeStageId = 'stage1'; S.catalogStageId = 'stage1'; S.offlineStageId = 'stage1';
+    const stage1 = await ensureStageLoaded('stage1');
+    S.stage = stage1;
     S.legacyMap = stage1.legacyMap || {};
     (storedRecords || []).forEach(r => { if (r && r.id) { RECORDS_MAP[r.id] = r; MEM[r.id] = r; } });
-    S.scopes = {};
-    S.stages.forEach(st => { Object.assign(S.scopes, CoreLogic.buildScopeLists(st, st.stageId === 'stage1' ? samples : null)); });
-    const allRadio = [];
-    S.stages.slice().sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId)).forEach(st => { radioWholeStageItems(st.stageId).forEach(it => allRadio.push(it)); });
-    S.scopes.all = allRadio;
-    const es = $('#enterSamples'); if (es) es.hidden = S.stages.length > 1;
+    const es = $('#enterSamples'); if (es) es.hidden = (S.stageSummaries.length || 1) > 1;
     offlineLoad();
-    radioPopulateScopes();
     applyUiToScreen();
     exposeDebug();
     setView('home');
-    refreshOfflineStatus().catch(() => {});
+    refreshOfflineStatus('stage1').catch(() => {});
     updateVersionMeta();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.ready.then(() => updateVersionMeta()).catch(() => {});
       navigator.serviceWorker.addEventListener('controllerchange', () => updateVersionMeta());
     }
     document.documentElement.dataset.ready = '1';
+    // 保留上次首页阶段：后台加载对应阶段数据，加载完成后若仍停留在首页再切回
+    if (savedStage && savedStage !== 'stage1') {
+      ensureStageLoaded(savedStage).then(() => {
+        if (S.view === 'home' && S.homeStageId === 'stage1' && $('#stageSheet').hidden) setHomeStage(savedStage);
+      }).catch(() => {});
+    }
   } catch (e) {
     document.body.innerHTML = '<p style="padding:24px">加载课程数据失败：' + escapeHtml(e.message || e) + '。请通过本地服务器打开应用目录，不要直接双击 HTML。</p>';
   }

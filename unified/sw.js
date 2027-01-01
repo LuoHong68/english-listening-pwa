@@ -1,20 +1,23 @@
-/* M1 本地统一应用 Service Worker（独立缓存，不与旧应用 elp-* 混用）
- * - 外壳/数据：缓存优先 + 后台静默更新（stale-while-revalidate）；无缓存时联网并写入，离线回退缓存
- * - 音频：完整 200 响应缓存（audio cache，缓存优先）；带 Range 请求从缓存切片返回 206
+/* M1 统一应用 Service Worker（独立缓存，不与旧应用 elp-* 混用）
+ * - 页面外壳：缓存优先（纯本地返回，不做后台重验证，避免慢网重复下载拖慢手机）
+ * - 课程数据：独立持久缓存 m1-unified-data-v1（首次用到时联网并写入；以后直接读本地；升级不丢）
+ * - 音频：独立缓存 m1-unified-audio-v1（缓存优先；带 Range 请求从缓存切片返回 206）
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-shell-v10';
+const SHELL_CACHE = 'm1-unified-shell-v11';
+const DATA_CACHE = 'm1-unified-data-v1';
 const AUDIO_CACHE = 'm1-unified-audio-v1';
-// 安装时只预缓存很小的页面外壳；课程数据在首次打开时由 serveShell 按需写入缓存，
-// 避免移动网络下安装要下载十几 MB 导致新 SW 迟迟装不上、旧缓存一直不更新。
+// 安装时只预缓存很小的页面外壳与阶段摘要；课程数据首次用到时按需缓存
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=10',
-  'core-logic.js?v=10',
-  'radio-logic.js?v=10',
-  'dictation-logic.js?v=10',
-  'app.js?v=10',
+  'app.css?v=11',
+  'core-logic.js?v=11',
+  'radio-logic.js?v=11',
+  'dictation-logic.js?v=11',
+  'app.js?v=11',
+  'data/stages_summary.json',
+  'data/samples.json',
   'manifest.webmanifest',
 ];
 
@@ -26,9 +29,27 @@ self.addEventListener('install', event => {
   );
 });
 
+async function migrateDataFromShells(keys) {
+  const dataCache = await caches.open(DATA_CACHE);
+  const existing = new Set((await dataCache.keys()).map(r => r.url));
+  for (const k of keys) {
+    if (!k.startsWith('m1-unified-shell-') || k === SHELL_CACHE) continue;
+    try {
+      const old = await caches.open(k);
+      const reqs = await old.keys();
+      for (const req of reqs) {
+        if (req.url.indexOf('/data/') < 0 || existing.has(req.url)) continue;
+        const res = await old.match(req);
+        if (res && res.ok) { await dataCache.put(req, res.clone()); existing.add(req.url); }
+      }
+    } catch (e) {}
+  }
+}
+
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
     const keys = await caches.keys();
+    try { await migrateDataFromShells(keys); } catch (e) {}
     await Promise.all(keys.filter(k => k.startsWith('m1-unified-shell-') && k !== SHELL_CACHE).map(k => caches.delete(k)));
     await self.clients.claim();
   })());
@@ -82,25 +103,39 @@ function shellCacheKey(req, scope) {
   return req;
 }
 
-async function serveShell(req, event, scope) {
+async function serveShell(req, scope) {
   const cache = await caches.open(SHELL_CACHE);
-  const cached = await cache.match(req, { ignoreSearch: true });
-  const key = shellCacheKey(req, scope);
-  const revalidate = fetch(req, { cache: 'no-store' }).then(res => {
-    if (res && res.ok) return cache.put(key, res.clone()).then(() => res);
-    return res;
-  });
-  if (cached) {
-    // 先返回本地缓存；后台静默拉取最新文件更新缓存，下次打开生效
-    event.waitUntil(revalidate.catch(() => {}));
-    return cached;
-  }
+  const hit = await cache.match(req, { ignoreSearch: true });
+  if (hit) return hit;
   try {
-    return await revalidate;
+    const res = await fetch(req, { cache: 'no-store' });
+    if (res && res.ok) {
+      const key = shellCacheKey(req, scope);
+      cache.put(key, res.clone()).catch(() => {});
+    }
+    return res;
   } catch (e) {
-    const fallback = await cache.match(new URL('index.html', scope).href, { ignoreSearch: true })
-      || await cache.match(new URL('./', scope).href, { ignoreSearch: true });
-    if (fallback) return fallback;
+    if (req.mode === 'navigate') {
+      const fb = await cache.match(new URL('index.html', scope).href, { ignoreSearch: true })
+        || await cache.match(new URL('./', scope).href, { ignoreSearch: true });
+      if (fb) return fb;
+    }
+    throw e;
+  }
+}
+
+async function serveData(req) {
+  const cache = await caches.open(DATA_CACHE);
+  const hit = await cache.match(req, { ignoreSearch: true });
+  if (hit) return hit;
+  try {
+    const res = await fetch(req, { cache: 'no-store' });
+    if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
+    return res;
+  } catch (e) {
+    const shell = await caches.open(SHELL_CACHE);
+    const fb = await shell.match(req, { ignoreSearch: true });
+    if (fb) return fb;
     throw e;
   }
 }
@@ -117,6 +152,9 @@ self.addEventListener('fetch', event => {
     event.respondWith(serveAudio(req, url));
     return;
   }
-
-  event.respondWith(serveShell(req, event, scope.href));
+  if (url.pathname.startsWith(scope.pathname + 'data/')) {
+    event.respondWith(serveData(req));
+    return;
+  }
+  event.respondWith(serveShell(req, scope.href));
 });
