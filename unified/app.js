@@ -149,8 +149,8 @@ function scopeStageLabel(scopeId) { const st = scopeStage(scopeId); return st ? 
 function radioPartKey(stageId, part) { return stageId + '-part' + String(part).padStart(2, '0'); }
 function offlineStageStatus(stageId) {
   const id = stageId || S.homeStageId || 'stage1';
-  if (OFFLINE.statusMap && OFFLINE.statusMap[id]) return OFFLINE.statusMap[id];
-  if (S.offlineStageId === id && OFFLINE.status) return OFFLINE.status;
+  if (OFFLINE.statusMap && OFFLINE.statusMap[id] && OFFLINE.statusMap[id].stageId === id) return OFFLINE.statusMap[id];
+  if (OFFLINE.status && OFFLINE.status.stageId === id) return OFFLINE.status;
   return null;
 }
 const RECORDS_MAP = {};   // 按永久课程 ID 缓存记录（含难度）
@@ -545,13 +545,14 @@ function renderHome() {
 function partOfflineInfo(part, stageId) {
   const sid = stageId || S.homeStageId || 'stage1';
   const s = offlineStageStatus(sid);
-  if (!s || !s.supported) return { text: '离线不可用', cls: 'warn', complete: false };
+  if (!s) return { text: '检查中…', cls: '', complete: false, have: 0, total: 0 };
+  if (!s.supported) return { text: '离线不可用', cls: 'warn', complete: false, have: 0, total: 0 };
   const p = s.parts && s.parts[part];
-  if (!p) return { text: '离线未知', cls: '', complete: false };
+  if (!p) return { text: '离线未知', cls: '', complete: false, have: 0, total: 0 };
   const job = offlineJobForPart(part, sid);
-  if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false };
-  if (p.complete) return { text: '已下载', cls: 'ok', complete: true };
-  return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false };
+  if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false, have: p.have || 0, total: p.total || 0 };
+  if (p.complete) return { text: '已下载', cls: 'ok', complete: true, have: p.have, total: p.total };
+  return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false, have: p.have || 0, total: p.total || 0 };
 }
 let partsQuery = '';
 function lastPracticePartNo() {
