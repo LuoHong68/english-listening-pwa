@@ -506,7 +506,7 @@ async function updateVersionMeta() {
   let swLabel = '未启用';
   try {
     if ('caches' in window) {
-      const keys = await caches.keys();
+      const keys = await promiseWithTimeout(caches.keys(), 4000, 'keys timeout');
       const shells = keys.filter(k => k.startsWith('m1-unified-shell-')).sort();
       swLabel = shells.length ? shells[shells.length - 1] : '尚未初始化';
     }
@@ -598,7 +598,7 @@ function renderPartsList() {
         <button class="btn" data-act="practice-A" data-part="${p.part}" data-stage="${sid}"${p.aOnly ? '' : ' disabled'}>⚡ 速练 (${p.aOnly})</button>
         <button class="btn" data-act="practice-B" data-part="${p.part}" data-stage="${sid}"${p.bOnly ? '' : ' disabled'}>🎧 精练 (${p.bOnly})</button>
         <button class="btn" data-act="radio" data-part="${p.part}" data-stage="${sid}">🎧 随身听</button>
-        <button class="btn" data-act="${off.supported === false ? 'unsupported' : (job ? 'queued' : (off.complete ? 'del-part' : 'dl-part'))}" data-part="${p.part}" data-stage="${sid}"${(job || off.supported === false) ? ' disabled' : ''}>${off.supported === false ? '离线不可用' : (job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线')))}</button>
+        <button class="btn" data-act="${off.supported === false ? 'unsupported' : (job ? 'queued' : (off.complete ? 'del-part' : 'dl-part'))}" data-part="${p.part}" data-stage="${sid}"${(job || off.supported === false || off.supported === undefined) ? ' disabled' : ''}>${off.supported === false ? '离线不可用' : (off.supported === undefined ? '检查中…' : (job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线'))))}</button>
       </div>
     </div>`;
   }).join('');
@@ -2231,10 +2231,18 @@ function offlineJobForPart(part, stageId) {
   if (!e) return null;
   return { part: e.part, stageId: e.stageId, state: OFFLINE.paused && e.state !== 'error' ? (OFFLINE.running ? e.state : 'paused') : e.state, error: e.error, done: e.done, total: e.total };
 }
+function promiseWithTimeout(p, ms, label) {
+  return new Promise((resolve, reject) => {
+    let done = false;
+    const tm = setTimeout(() => { if (!done) { done = true; reject(new Error(label || 'timeout')); } }, ms);
+    Promise.resolve(p).then(v => { if (!done) { done = true; clearTimeout(tm); resolve(v); } },
+      e => { if (!done) { done = true; clearTimeout(tm); reject(e); } });
+  });
+}
 async function cachedUrlSet() {
   if (!offlineSupported()) return null;
-  const cache = await caches.open(AUDIO_CACHE);
-  const keys = await cache.keys();
+  const cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 8000, 'caches.open timeout');
+  const keys = await promiseWithTimeout(cache.keys(), 20000, 'cache.keys timeout');
   const set = new Set();
   keys.forEach(r => { try { set.add(new URL(r.url).pathname); } catch (e) {} });
   return set;
@@ -2410,8 +2418,10 @@ function offlineUpdateUI() {
         else if (job.state === 'error') { label = '失败：' + (job.error || '网络错误'); }
       }
       const unsupported = s && !s.supported;
+      const checking = !s;
       const btn = unsupported
         ? `<button class="btn" disabled>离线不可用</button>`
+        : checking ? `<button class="btn" disabled>检查中…</button>`
         : (job
           ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}" data-ostage="${sid}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
           : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.have ? '补全' : '下载')}</button>`);
