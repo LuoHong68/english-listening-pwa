@@ -107,7 +107,10 @@ async function ensureStageLoaded(stageId) {
   const p = (async () => {
     const dataUrl = STAGE_DATA_FILES[stageId];
     if (!dataUrl) throw new Error('未知阶段 ' + stageId);
-    await ensureResourceTable(STAGE_RESOURCE_FILES[stageId]);
+    const resFiles = stageId === 'stage1' ? ['data/resources.json']
+      : (stageId === 'stage4' ? ['data/resources.json', 'data/resources_s23.json', 'data/resources_s4.json']
+        : ['data/resources.json', 'data/resources_s23.json']);
+    for (const rf of resFiles) await ensureResourceTable(rf);
     const st = await loadJson(dataUrl);
     S.stageMap[stageId] = st;
     S.stages = Object.keys(S.stageMap).map(id => S.stageMap[id]).sort((a, b) => stageNumOf(a.stageId) - stageNumOf(b.stageId));
@@ -2426,12 +2429,16 @@ function offlineScheduleUI() {
 }
 async function offlineFetchOne(url) {
   let lastErr;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const ctrl = new AbortController();
+    const tm = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 15000);
     try {
-      const res = await fetch(url, { cache: 'no-store' });
+      const res = await fetch(url, { cache: 'no-store', signal: ctrl.signal });
       if (!res || !res.ok) throw new Error('HTTP ' + (res ? res.status : '?'));
       return res;
     } catch (e) { lastErr = e; }
+    finally { clearTimeout(tm); }
+    if (attempt < 2) await new Promise(r => setTimeout(r, 300));
   }
   throw lastErr || new Error('下载失败');
 }
@@ -2542,6 +2549,7 @@ function enqueueAll(stageId) {
   if (!st) return;
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (!OFFLINE.loaded) offlineLoad();
+  if (OFFLINE.running) { toast('正在下载中，请稍候…'); return; }
   const snum = stageNumOf(sid);
   const s = offlineStageStatus(sid);
   const incomplete = st.parts.filter(p => !(s && s.parts && s.parts[p.part] && s.parts[p.part].complete));
@@ -2574,10 +2582,14 @@ function offlinePauseToggle() {
 }
 function offlineResume() {
   if (!OFFLINE.queue.length) { toast('没有未完成的离线下载'); return; }
-  OFFLINE.queue.forEach(e => { e.state = 'pending'; e.error = ''; });
+  if (OFFLINE.running) {
+    OFFLINE.paused = false;
+    offlineSave(); offlineUpdateUI();
+    return;
+  }
+  OFFLINE.queue.forEach(e => { if (e.state !== 'running') { e.state = 'pending'; e.error = ''; } });
   OFFLINE.paused = false;
   offlineSave(); offlineUpdateUI();
-  if (OFFLINE.running) return;
   offlineProcess();
 }
 async function offlineRepair(stageId) {
