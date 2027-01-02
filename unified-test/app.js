@@ -4,7 +4,7 @@ const M1_ERRORS = [];
 try { window.addEventListener('error', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push((e.message || 'error') + ' @' + (e.filename || '').split('/').slice(-1)[0] + ':' + (e.lineno || 0)); }); window.addEventListener('unhandledrejection', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push('reject: ' + ((e.reason && e.reason.message) || e.reason)); }); } catch (e) {}
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
-const APP_VERSION = 'm1-3.2-test.26';
+const APP_VERSION = 'm1-3.2-test.27';
 const AUDIO_CACHE = 'm1-unified-test-audio-v1';
 
 /* ---------- 持久化：IndexedDB（独立于旧应用），失败退回 localStorage ---------- */
@@ -2250,12 +2250,13 @@ function bindDictEvents() {
 }
 
 /* ---------- 离线资源 V3（按声音/阶段管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
-const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0, dbName: 'm1_test_offline_v1', db: null, dbPromise: null, dbReady: false, dbError: '', fresh: false, partsMap: {}, meta: {}, dbWriteChain: Promise.resolve(), failStreak: 0, pauseReason: '', matchTimeoutMs: 12000, openTimeoutMs: 8000, putTimeoutMs: 15000 };
+const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0, dbName: 'm1_test_offline_v1', db: null, dbPromise: null, dbReady: false, dbError: '', fresh: false, partsMap: {}, meta: {}, dbWriteChain: Promise.resolve(), failStreak: 0, pauseReason: '', matchTimeoutMs: 12000, openTimeoutMs: 8000, putTimeoutMs: 15000, lockToken: '', closing: false };
 function offlineSupported() { return ('caches' in window); }
 let OFFLINE_HEARTBEAT = null;
 let OFFLINE_BC = null;
 try {
   window.addEventListener('pagehide', () => {
+    OFFLINE.closing = true;
     if (OFFLINE.running) { OFFLINE.paused = true; OFFLINE.pauseReason = '页面已关闭，下载已暂停'; try { offlineSave(); } catch (e) {} }
     offlineLockRelease();
   });
@@ -2268,21 +2269,32 @@ function offlineLockHeldByOther() {
   const l = offlineReadLock(); if (!l || !l.tab || l.tab === TAB_ID) return false;
   return (Date.now() - Number(l.ts || 0)) < 8000;
 }
+function offlineLockStillOwned() {
+  if (!OFFLINE.running) return true;
+  const l = offlineReadLock();
+  return !!(l && l.tab === TAB_ID && l.token && l.token === OFFLINE.lockToken);
+}
 function offlineLockAcquire() {
   if (offlineLockHeldByOther()) return false;
-  try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, ts: Date.now() })); } catch (e) {}
+  const token = TAB_ID + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  OFFLINE.lockToken = token;
+  try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, token: token, ts: Date.now() })); } catch (e) {}
   if (OFFLINE_HEARTBEAT) clearInterval(OFFLINE_HEARTBEAT);
   OFFLINE_HEARTBEAT = setInterval(() => {
     if (!OFFLINE.running) { clearInterval(OFFLINE_HEARTBEAT); OFFLINE_HEARTBEAT = null; return; }
     const l = offlineReadLock();
-    if (!l || l.tab === TAB_ID) { try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, ts: Date.now() })); } catch (e) {} }
+    // 只延长自己仍持有的锁；若被其他页接管（例如本页后台挂起超过8秒），绝不抢回
+    if (l && l.tab === TAB_ID && l.token === OFFLINE.lockToken) {
+      try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, token: OFFLINE.lockToken, ts: Date.now() })); } catch (e) {}
+    }
   }, 2000);
   return true;
 }
 function offlineLockRelease() {
   if (OFFLINE_HEARTBEAT) { clearInterval(OFFLINE_HEARTBEAT); OFFLINE_HEARTBEAT = null; }
   const l = offlineReadLock();
-  if (l && l.tab === TAB_ID) { try { localStorage.removeItem(LS_OFFLINE_LOCK); } catch (e) {} }
+  if (l && l.tab === TAB_ID && l.token === OFFLINE.lockToken) { try { localStorage.removeItem(LS_OFFLINE_LOCK); } catch (e) {} }
+  OFFLINE.lockToken = '';
 }
 function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
 function entryStageId(e) { return Number(e && e.stageId) || 1; }
@@ -2734,9 +2746,14 @@ async function offlineFetchOne(url) {
   }
   throw lastErr || new Error('下载失败');
 }
+function offlineThrowIfLockLost() {
+  if (OFFLINE.closing) return;
+  if (!offlineLockStillOwned()) { const er = new Error('下载锁已被其他页面接管'); er.code = 'OFFLINE_LOCK_LOST'; throw er; }
+}
 async function offlineDownloadPart(entry, onProgress) {
   if (!offlineSupported()) throw new Error('当前环境不支持离线缓存');
   await offlineDbInit();
+  offlineThrowIfLockLost();
   const gen = OFFLINE.gen;
   const sid = stageIdOfNum(entryStageId(entry));
   let cache;
@@ -2748,6 +2765,7 @@ async function offlineDownloadPart(entry, onProgress) {
   const existFlags = new Array(ids.length).fill(false);
   const EB = 40;
   for (let i = 0; i < ids.length; i += EB) {
+    offlineThrowIfLockLost();
     const end = Math.min(ids.length, i + EB);
     const chunk = [];
     for (let k = i; k < end; k++) chunk.push(k);
@@ -2763,16 +2781,19 @@ async function offlineDownloadPart(entry, onProgress) {
   const todo = [];
   for (let k = 0; k < ids.length; k++) { if (!existFlags[k] && urlById[k]) todo.push(k); }
   const existingIds = ids.filter((_, k) => existFlags[k]);
+  offlineThrowIfLockLost();
   // 先把已存在的旧缓存文件登记进索引（不重新下载）
   if (existingIds.length) await offlineDbIndexPart(sid, entry.part, existingIds, ids);
   if (!todo.length) { onProgress(0, 0); return 0; }
   let done = 0, errors = 0, stopped = false;
   const total = todo.length;
   const successFlags = new Array(ids.length).fill(false);
+  let lockLost = false;
   entry.total = total; entry.done = 0;
   const worker = async () => {
     while (!stopped) {
       if (OFFLINE.paused || OFFLINE.gen !== gen) { stopped = true; break; }
+      if (!OFFLINE.closing && !offlineLockStillOwned()) { lockLost = true; stopped = true; break; }
       const k = todo.shift(); if (k === undefined) break;
       const u = urlById[k];
       try {
@@ -2791,6 +2812,7 @@ async function offlineDownloadPart(entry, onProgress) {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   if (OFFLINE.gen !== gen) return 0;
+  if (!OFFLINE.closing && (lockLost || !offlineLockStillOwned())) { const er = new Error('下载锁已被其他页面接管'); er.code = 'OFFLINE_LOCK_LOST'; throw er; }
   const cachedNow = ids.filter((_, k) => existFlags[k] || successFlags[k]);
   if (OFFLINE.dbReady) await offlineDbIndexPart(sid, entry.part, cachedNow, ids);
   if (OFFLINE.paused) return { paused: true, errors, total: ids.length };
@@ -2808,7 +2830,7 @@ async function offlineProcess() {
   OFFLINE.running = true; OFFLINE.paused = false; offlineSave(); offlineUpdateUI();
   const gen = OFFLINE.gen;
   try {
-    while (OFFLINE.gen === gen && !OFFLINE.paused) {
+    while (OFFLINE.gen === gen && !OFFLINE.paused && offlineLockStillOwned()) {
       const entry = OFFLINE.queue.find(e => e.state === 'pending');
       if (!entry) break;
       entry.state = 'running'; entry.error = ''; entry.done = 0; entry.total = 0;
@@ -2838,10 +2860,21 @@ async function offlineProcess() {
         if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
       } catch (e) {
         if (OFFLINE.gen !== gen) break;
+        if (OFFLINE.closing) { entry.state = 'paused'; OFFLINE.current = null; try { offlineSave(); } catch (e2) {} break; }
         entry.state = 'error'; entry.error = (e && e.message) || String(e);
         OFFLINE.current = null;
         OFFLINE.failStreak = (OFFLINE.failStreak || 0) + 1;
         const isCacheTimeout = e && e.code === 'OFFLINE_CACHE_TIMEOUT';
+        const isLockLost = e && e.code === 'OFFLINE_LOCK_LOST';
+        if (isLockLost) {
+          OFFLINE.paused = true;
+          OFFLINE.pauseReason = '下载锁已被其他页面接管，已暂停';
+          OFFLINE.queue.forEach(x => { if (x.state === 'pending' || x.state === 'running') x.state = 'paused'; });
+          await refreshOfflineStatus();
+          offlineSave(); offlineUpdateUI();
+          toast(OFFLINE.pauseReason);
+          break;
+        }
         if (isCacheTimeout || OFFLINE.failStreak >= 1) {
           OFFLINE.paused = true;
           OFFLINE.pauseReason = isCacheTimeout ? '离线缓存响应超时，已自动暂停' : '下载失败，已自动暂停';
