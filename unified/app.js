@@ -154,13 +154,13 @@ async function computeOfflineStatusByMatch(voiceIds, stageId) {
   const vids = voiceIds || offlineVoiceIds();
   const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
   const st = stageById(sid);
-  const empty = { supported: false, voiceIds: vids, stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
-  if (!st || !offlineSupported()) return empty;
+  const empty = { supported: false, error: '', voiceIds: vids, stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
+  if (!st || !offlineSupported()) return Object.assign({}, empty, { error: 'no-caches-api' });
   let cache;
   try {
-    cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 8000, 'caches.open timeout');
-    await promiseWithTimeout(cache.match(location.origin + '/__m1_probe__' ), 4000, 'cache.match probe timeout');
-  } catch (e) { return empty; }
+    cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 30000, 'caches.open timeout');
+    await promiseWithTimeout(cache.match(location.origin + '/__m1_probe__' ), 20000, 'cache.match probe timeout');
+  } catch (e) { return Object.assign({}, empty, { error: (e && e.message) || String(e) }); }
   const origin = location.origin;
   async function matchNum(id) {
     const rp = resPath(id); if (!rp) return 0;
@@ -2313,7 +2313,7 @@ function offlineSummaryHTML(stageId) {
   const s = offlineStageStatus(sid);
   const m = stageMb(sid);
   if (!s) return '正在检查离线状态…';
-  if (!s.supported) return '当前环境不支持 Cache Storage 离线缓存。';
+  if (!s.supported) return s.error && s.error !== 'no-caches-api' ? '离线缓存检查暂时失败（' + escapeHtml(s.error) + '），请稍后重新打开离线资源或刷新重试。' : '当前环境不支持 Cache Storage 离线缓存（微信内置浏览器或隐私/无痕模式不支持），请改用系统 Safari/Chrome/Edge 普通窗口打开本页再下载。';
   const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
   const totalParts = st ? st.parts.length : 0;
   const pkg = `英文 Emma ${m.en} + 中文 ${m.zh} = ${m.all}`;
@@ -2370,10 +2370,20 @@ async function refreshOfflineStatus(stageId) {
     let set = null;
     try { set = await promiseWithTimeout(cachedUrlSet(), 2500, 'cache.keys slow'); } catch (e) { set = null; }
     if (set) status = await computeOfflineStatus(offlineVoiceIds(), sid, set);
-    else status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
+    else {
+      status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
+      if (!status.supported && status.error && seq === OFFLINE.refreshSeq) {
+        await new Promise(r => setTimeout(r, 800));
+        status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
+      }
+    }
   }
   if (seq !== OFFLINE.refreshSeq) return; // 已有更新的刷新（如删除全部离线）覆盖本次结果
   OFFLINE.statusMap = OFFLINE.statusMap || {};
+  // 缓存接口偶尔响应慢时，不用“不支持”覆盖已经确认可用的状态
+  if (status && !status.supported && status.error && OFFLINE.statusMap[sid] && OFFLINE.statusMap[sid].supported) {
+    status = OFFLINE.statusMap[sid];
+  }
   OFFLINE.statusMap[sid] = status;
   OFFLINE.status = status;
   updateOfflineHomeUI();
@@ -2444,7 +2454,8 @@ function offlineUpdateUI() {
   const list = $('#offlinePartsList');
   if (list && st) {
     list.innerHTML = st.parts.map(p => {
-      const stt = (s && s.parts && s.parts[p.part]) || { total: 0, have: 0, complete: false };
+      const expTotal = partResourceIds(p.part, sid, offlineVoiceIds()).length;
+      const stt = (s && s.parts && s.parts[p.part]) || { total: expTotal, have: 0, complete: false };
       const job = offlineJobForPart(p.part, sid);
       let label = stt.complete ? '已下载' : (stt.have ? `部分 ${stt.have}/${stt.total}` : '未下载');
       let extra = '';
