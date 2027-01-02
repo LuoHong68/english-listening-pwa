@@ -3006,7 +3006,8 @@ async function boot() {
     refreshOfflineStatus('stage1').catch(() => {});
     updateVersionMeta();
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.ready.then(() => updateVersionMeta()).catch(() => {});
+      navigator.serviceWorker.ready.then(() => { updateVersionMeta(); return navigator.serviceWorker.getRegistration(); })
+        .then(reg => { try { if (reg) reg.update(); } catch (e) {} }).catch(() => {});
       navigator.serviceWorker.addEventListener('controllerchange', () => updateVersionMeta());
     }
     const bootOv = $('#bootOverlay'); if (bootOv) bootOv.classList.add('hidden');
