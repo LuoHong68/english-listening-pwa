@@ -150,6 +150,42 @@ function scopeIsModule(scopeId) { return /^(?:stage[1-8]-)?module[AB]$/.test(sco
 function scopeIsPart(scopeId) { return /^(?:stage[1-8]-)?part-\d+/.test(scopeId || ''); }
 function scopeStageLabel(scopeId) { const st = scopeStage(scopeId); return st ? st.stageName : ''; }
 function radioPartKey(stageId, part) { return stageId + '-part' + String(part).padStart(2, '0'); }
+async function computeOfflineStatusByMatch(voiceIds, stageId) {
+  const vids = voiceIds || offlineVoiceIds();
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const st = stageById(sid);
+  const empty = { supported: false, voiceIds: vids, stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
+  if (!st || !offlineSupported()) return empty;
+  let cache;
+  try {
+    cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 8000, 'caches.open timeout');
+    await promiseWithTimeout(cache.match(location.origin + '/__m1_probe__' ), 4000, 'cache.match probe timeout');
+  } catch (e) { return empty; }
+  const origin = location.origin;
+  async function matchNum(id) {
+    const rp = resPath(id); if (!rp) return 0;
+    try { const hit = await cache.match(origin + rp); return hit ? 1 : 0; } catch (e) { return 0; }
+  }
+  async function countIds(ids) {
+    let have = 0;
+    const B = 40;
+    for (let i = 0; i < ids.length; i += B) {
+      const chunk = ids.slice(i, i + B);
+      const flags = await Promise.all(chunk.map(matchNum));
+      for (const f of flags) have += f;
+    }
+    return have;
+  }
+  const parts = {};
+  for (const p of (st.parts || [])) {
+    const ids = partResourceIds(p.part, sid, vids);
+    const have = await countIds(ids);
+    parts[p.part] = { total: ids.length, have: have, complete: ids.length > 0 && have === ids.length };
+  }
+  const allIds = allStageResourceIds(sid);
+  const allHave = await countIds(allIds);
+  return { supported: true, voiceIds: vids, stageId: sid, parts: parts, all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length } };
+}
 function offlineStageStatus(stageId) {
   const id = stageId || S.homeStageId || 'stage1';
   if (OFFLINE.statusMap && OFFLINE.statusMap[id] && OFFLINE.statusMap[id].stageId === id) return OFFLINE.statusMap[id];
@@ -2332,8 +2368,9 @@ async function refreshOfflineStatus(stageId) {
   if (!st || !offlineSupported()) status = baseEmpty;
   else {
     let set = null;
-    try { set = await cachedUrlSet(); } catch (e) { set = null; }
-    status = set ? await computeOfflineStatus(offlineVoiceIds(), sid, set) : Object.assign({}, baseEmpty, { supported: false });
+    try { set = await promiseWithTimeout(cachedUrlSet(), 2500, 'cache.keys slow'); } catch (e) { set = null; }
+    if (set) status = await computeOfflineStatus(offlineVoiceIds(), sid, set);
+    else status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
   }
   if (seq !== OFFLINE.refreshSeq) return; // 已有更新的刷新（如删除全部离线）覆盖本次结果
   OFFLINE.statusMap = OFFLINE.statusMap || {};
@@ -2462,8 +2499,15 @@ async function offlineDownloadPart(entry, onProgress) {
   const sid = stageIdOfNum(entryStageId(entry));
   const cache = await caches.open(AUDIO_CACHE);
   const urls = Array.from(new Set(partResourceIds(entry.part, sid, entry.voiceIds || offlineVoiceIds()).map(urlForRes).filter(Boolean)));
-  const existing = new Set((await cache.keys()).map(r => r.url));
-  const todo = urls.filter(u => !existing.has(u));
+  // 不用 cache.keys() 全量枚举（Safari 在离线文件很多时会很慢甚至卡住），逐个 cache.match 只查本部分
+  const existFlags = [];
+  const EB = 40;
+  for (let i = 0; i < urls.length; i += EB) {
+    const chunk = urls.slice(i, i + EB);
+    const flags = await Promise.all(chunk.map(async u => { try { return !!(await cache.match(u)); } catch (e) { return false; } }));
+    flags.forEach(f => existFlags.push(f));
+  }
+  const todo = urls.filter((u, i) => !existFlags[i]);
   if (!todo.length) { onProgress(0, 0); return 0; }
   let done = 0, errors = 0, stopped = false;
   const total = todo.length;
