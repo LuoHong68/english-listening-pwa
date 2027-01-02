@@ -4,18 +4,18 @@
  * - 音频：独立缓存 m1-unified-audio-v1（缓存优先；带 Range 请求从缓存切片返回 206）
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-test-shell-v22';
+const SHELL_CACHE = 'm1-unified-test-shell-v23';
 const DATA_CACHE = 'm1-unified-test-data-v1';
 const AUDIO_CACHE = 'm1-unified-test-audio-v1';
 // 安装时只预缓存很小的页面外壳与阶段摘要；课程数据首次用到时按需缓存
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=22',
-  'core-logic.js?v=22',
-  'radio-logic.js?v=22',
-  'dictation-logic.js?v=22',
-  'app.js?v=22',
+  'app.css?v=23',
+  'core-logic.js?v=23',
+  'radio-logic.js?v=23',
+  'dictation-logic.js?v=23',
+  'app.js?v=23',
   'data/stages_summary.json',
   'data/samples.json',
   'data/resources.json',

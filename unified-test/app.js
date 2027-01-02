@@ -2719,10 +2719,13 @@ async function offlineDownloadPart(entry, onProgress) {
     const end = Math.min(ids.length, i + EB);
     const chunk = [];
     for (let k = i; k < end; k++) chunk.push(k);
-    const flags = await Promise.all(chunk.map(async k => {
-      const u = urlById[k]; if (!u) return false;
-      try { return !!(await cache.match(u)); } catch (e) { return false; }
-    }));
+    let flags;
+    try {
+      flags = await promiseWithTimeout(Promise.all(chunk.map(async k => {
+        const u = urlById[k]; if (!u) return false;
+        try { return !!(await cache.match(u)); } catch (e) { return false; }
+      })), 12000, '离线缓存查询超时，请稍后重试');
+    } catch (e) { throw new Error((e && e.message) || '离线缓存查询超时'); }
     chunk.forEach((k, idx) => { existFlags[k] = flags[idx]; });
   }
   const todo = [];
@@ -2906,6 +2909,19 @@ async function offlineRepair(stageId) {
   toast(`检查修复：已加入 ${OFFLINE.queue.length} 个缺失部分（只下载缺失文件）`);
   offlineProcess();
 }
+function resourceNeededByUnknownPart(resId, excludeKey) {
+  if (OFFLINE.fresh) return false;
+  for (const st of S.stages) {
+    for (const pr of (st.parts || [])) {
+      const key = partSummaryKey(st.stageId, pr.part);
+      if (key === excludeKey) continue;
+      const rec = OFFLINE.partsMap[key];
+      if (rec && rec.status && rec.status !== 'unknown') continue;
+      if (partResourceIds(pr.part, st.stageId).indexOf(resId) >= 0) return true;
+    }
+  }
+  return false;
+}
 async function deletePart(part, stageId) {
   part = Number(part);
   const sid = stageId || S.homeStageId || 'stage1';
@@ -2931,8 +2947,10 @@ async function deletePart(part, stageId) {
           rq.onsuccess = () => {
             const rec = rq.result; if (!rec) return;
             const owners = (rec.owners || []).filter(o => o !== key);
-            if (!owners.length) { store.delete(id); present.add(id); }
-            else { rec.owners = owners; rec.updatedAt = Date.now(); store.put(rec); }
+            if (!owners.length) {
+              if (resourceNeededByUnknownPart(id, key)) { rec.owners = []; rec.legacyKeep = true; rec.updatedAt = Date.now(); store.put(rec); }
+              else { store.delete(id); present.add(id); }
+            } else { rec.owners = owners; rec.updatedAt = Date.now(); store.put(rec); }
           };
         });
         tx.oncomplete = () => resolve();
