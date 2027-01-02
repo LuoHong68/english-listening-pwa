@@ -4,7 +4,7 @@ const M1_ERRORS = [];
 try { window.addEventListener('error', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push((e.message || 'error') + ' @' + (e.filename || '').split('/').slice(-1)[0] + ':' + (e.lineno || 0)); }); window.addEventListener('unhandledrejection', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push('reject: ' + ((e.reason && e.reason.message) || e.reason)); }); } catch (e) {}
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
-const APP_VERSION = 'm1-3.2-test.24';
+const APP_VERSION = 'm1-3.2-test.25';
 const AUDIO_CACHE = 'm1-unified-test-audio-v1';
 
 /* ---------- 持久化：IndexedDB（独立于旧应用），失败退回 localStorage ---------- */
@@ -2248,7 +2248,7 @@ function bindDictEvents() {
 }
 
 /* ---------- 离线资源 V3（按声音/阶段管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
-const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0, dbName: 'm1_test_offline_v1', db: null, dbPromise: null, dbReady: false, dbError: '', fresh: false, partsMap: {}, meta: {}, dbWriteChain: Promise.resolve(), failStreak: 0, pauseReason: '', matchTimeoutMs: 12000 };
+const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0, dbName: 'm1_test_offline_v1', db: null, dbPromise: null, dbReady: false, dbError: '', fresh: false, partsMap: {}, meta: {}, dbWriteChain: Promise.resolve(), failStreak: 0, pauseReason: '', matchTimeoutMs: 12000, openTimeoutMs: 8000, putTimeoutMs: 15000 };
 function offlineSupported() { return ('caches' in window); }
 function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
 function entryStageId(e) { return Number(e && e.stageId) || 1; }
@@ -2697,7 +2697,7 @@ async function offlineDownloadPart(entry, onProgress) {
   const gen = OFFLINE.gen;
   const sid = stageIdOfNum(entryStageId(entry));
   let cache;
-  try { cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 8000, '缓存打开超时'); }
+  try { cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), OFFLINE.openTimeoutMs || 8000, '缓存打开超时'); }
   catch (e) { const er = new Error('离线缓存打开超时，请稍后重试'); er.code = 'OFFLINE_CACHE_TIMEOUT'; throw er; }
   const ids = partResourceIds(entry.part, sid, entry.voiceIds || offlineVoiceIds());
   const urlById = ids.map(id => urlForRes(id));
@@ -2737,7 +2737,7 @@ async function offlineDownloadPart(entry, onProgress) {
         else {
           const res = await offlineFetchOne(u);
           if (OFFLINE.gen !== gen) { stopped = true; break; }
-          await promiseWithTimeout(cache.put(u, res), 15000, '缓存写入超时');
+          await promiseWithTimeout(cache.put(u, res), OFFLINE.putTimeoutMs || 15000, '缓存写入超时');
           successFlags[k] = true;
         }
       } catch (e) { errors++; }
@@ -2768,6 +2768,8 @@ async function offlineProcess() {
       const entryToken = OFFLINE.gen;
       offlineSave(); offlineUpdateUI();
       try {
+        const needSid = stageIdOfNum(entryStageId(entry));
+        if (!stageById(needSid)) await ensureStageLoaded(needSid);
         const res = await offlineDownloadPart(entry, (done, total) => {
           if (OFFLINE.current) { OFFLINE.current.done = done; OFFLINE.current.total = total; }
           offlineScheduleUI();
@@ -2791,9 +2793,9 @@ async function offlineProcess() {
         OFFLINE.current = null;
         OFFLINE.failStreak = (OFFLINE.failStreak || 0) + 1;
         const isCacheTimeout = e && e.code === 'OFFLINE_CACHE_TIMEOUT';
-        if (isCacheTimeout || OFFLINE.failStreak >= 2) {
+        if (isCacheTimeout || OFFLINE.failStreak >= 1) {
           OFFLINE.paused = true;
-          OFFLINE.pauseReason = isCacheTimeout ? '离线缓存响应超时，已自动暂停' : '连续下载失败，已自动暂停';
+          OFFLINE.pauseReason = isCacheTimeout ? '离线缓存响应超时，已自动暂停' : '下载失败，已自动暂停';
           OFFLINE.queue.forEach(x => { if (x.state === 'pending') x.state = 'paused'; });
           await refreshOfflineStatus();
           offlineSave(); offlineUpdateUI();
@@ -3191,6 +3193,7 @@ function exposeDebug() {
     getRecords: allRecords,
     diagnose: collectDiagnostics,
     setOfflineMatchTimeout: (ms) => { OFFLINE.matchTimeoutMs = Math.max(50, Number(ms) || 12000); },
+    setOfflineTimeouts: (o) => { o = o || {}; if (o.match != null) OFFLINE.matchTimeoutMs = Math.max(50, Number(o.match)); if (o.open != null) OFFLINE.openTimeoutMs = Math.max(50, Number(o.open)); if (o.put != null) OFFLINE.putTimeoutMs = Math.max(50, Number(o.put)); },
     buildBackup,
     parseLegacy: (payload) => CoreLogic.previewLegacyMigration(payload, S.legacyMap),
     showLegacyPreview,
