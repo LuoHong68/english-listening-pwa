@@ -7,10 +7,10 @@
 <title>英语听说 · 统一学习</title>
 <link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=21">
+<link rel="stylesheet" href="app.css?v=27">
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=21', { scope: './', updateViaCache: 'none' }).then(function (reg) { try { reg.update(); } catch (e) {} }).catch(function () {});
+  navigator.serviceWorker.register('sw.js?v=27', { scope: './', updateViaCache: 'none' }).then(function (reg) { try { reg.update(); } catch (e) {} }).catch(function () {});
 }
 </script>
 <style>
@@ -112,6 +112,9 @@ if ('serviceWorker' in navigator) {
           <button class="home-link" id="recordsBtn"><span class="left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h7M8 11h7"/></svg>
             学习记录</span><span class="right">›</span></button>
+          <button class="home-link" id="diagBtn"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7z"/><path d="M12 8v5M12 16h.01"/></svg>
+            系统诊断</span><span class="right">›</span></button>
           <button class="home-link" id="enterSamples"><span class="left">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
             阶段 2/3 只读验收样本</span><span class="right">›</span></button>
@@ -271,6 +274,20 @@ if ('serviceWorker' in navigator) {
       </div>
       <div class="note" id="recNote"></div>
     </div>
+  </div>
+</div>
+
+<!-- ================= 系统诊断面板 ================= -->
+<div id="diagPanel" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">系统诊断</div><button id="closeDiag" class="sheet-done">关闭</button></div>
+    <pre id="diagText" class="note" style="white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto;font-size:12px;line-height:1.55"></pre>
+    <div class="row2">
+      <button id="diagCopyBtn" class="btn primary">复制诊断信息</button>
+      <button id="diagRefreshBtn" class="btn">重新检查</button>
+    </div>
+    <div class="note">诊断只读取版本、能力检测与离线汇总记录，不扫描全部缓存文件，不会修改学习数据。</div>
   </div>
 </div>
 
@@ -545,9 +562,9 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="core-logic.js?v=21"></script>
-<script src="radio-logic.js?v=21"></script>
-<script src="dictation-logic.js?v=21"></script>
-<script src="app.js?v=21"></script>
+<script src="core-logic.js?v=27"></script>
+<script src="radio-logic.js?v=27"></script>
+<script src="dictation-logic.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

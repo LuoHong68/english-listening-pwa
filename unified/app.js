@@ -1,5 +1,7 @@
 (() => {
 'use strict';
+const M1_ERRORS = [];
+try { window.addEventListener('error', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push((e.message || 'error') + ' @' + (e.filename || '').split('/').slice(-1)[0] + ':' + (e.lineno || 0)); }); window.addEventListener('unhandledrejection', e => { if (M1_ERRORS.length < 30) M1_ERRORS.push('reject: ' + ((e.reason && e.reason.message) || e.reason)); }); } catch (e) {}
 const $ = s => document.querySelector(s);
 const $$ = s => Array.from(document.querySelectorAll(s));
 const APP_VERSION = 'm1-3.2';
@@ -52,6 +54,8 @@ function writeJsonLS(key, val) { try { localStorage.setItem(key, JSON.stringify(
 /* ---------- 全局状态 ---------- */
 const LS_UI='m1_ui_prefs_v1', LS_FILTERS='m1_practice_filter_v1', LS_MORE='m1_more_expanded_v1', LS_OFFLINE='m1_offline_queue_v1', LS_LAST_SCOPE='m1_last_scope_v1';
 const LS_HOME_STAGE = 'm1_home_stage_v1';
+const LS_OFFLINE_LOCK = 'm1_offline_lock_v1';
+const TAB_ID = 'tab_' + Math.random().toString(36).slice(2) + Date.now().toString(36);
 const STAGE_ORDER = ['stage1', 'stage2', 'stage3', 'stage4'];
 const STAGE_DATA_FILES = { stage1: 'data/stage1.json', stage2: 'data/stage2.json', stage3: 'data/stage3.json', stage4: 'data/stage4.json' };
 const STAGE_RESOURCE_FILES = { stage1: 'data/resources.json', stage2: 'data/resources_s23.json', stage3: 'data/resources_s23.json', stage4: 'data/resources_s4.json' };
@@ -590,6 +594,7 @@ function partOfflineInfo(part, stageId) {
   if (!p) return { text: '离线未知', cls: '', complete: false, have: 0, total: 0, supported: true };
   const job = offlineJobForPart(part, sid);
   if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false, have: p.have || 0, total: p.total || 0, supported: true };
+  if (p.status === 'unknown') return { text: '状态待确认', cls: 'warn', complete: false, have: 0, total: p.total || 0, supported: true, unknown: true };
   if (p.complete) return { text: '已下载', cls: 'ok', complete: true, have: p.have, total: p.total, supported: true };
   return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false, have: p.have || 0, total: p.total || 0, supported: true };
 }
@@ -634,7 +639,7 @@ function renderPartsList() {
         <button class="btn" data-act="practice-A" data-part="${p.part}" data-stage="${sid}"${p.aOnly ? '' : ' disabled'}>⚡ 速练 (${p.aOnly})</button>
         <button class="btn" data-act="practice-B" data-part="${p.part}" data-stage="${sid}"${p.bOnly ? '' : ' disabled'}>🎧 精练 (${p.bOnly})</button>
         <button class="btn" data-act="radio" data-part="${p.part}" data-stage="${sid}">🎧 随身听</button>
-        <button class="btn" data-act="${off.supported === false ? 'unsupported' : (job ? 'queued' : (off.complete ? 'del-part' : 'dl-part'))}" data-part="${p.part}" data-stage="${sid}"${(job || off.supported === false || off.supported === undefined) ? ' disabled' : ''}>${off.supported === false ? '离线不可用' : (off.supported === undefined ? '检查中…' : (job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线'))))}</button>
+        <button class="btn" data-act="${off.supported === false ? 'unsupported' : (job ? 'queued' : (off.complete ? 'del-part' : 'dl-part'))}" data-part="${p.part}" data-stage="${sid}"${(job || off.supported === false || off.supported === undefined) ? ' disabled' : ''}>${off.supported === false ? '离线不可用' : (off.supported === undefined ? '检查中…' : (job ? '排队/下载中' : (off.complete ? '删除离线' : (off.unknown ? '检查/补全' : (off.have ? '补全离线' : '下载离线')))))}</button>
       </div>
     </div>`;
   }).join('');
@@ -1154,6 +1159,58 @@ async function buildBackup() {
     appVersion: APP_VERSION, courseVersion: s1 ? s1.courseVersion : '', indexVersion: s1 ? s1.indexVersion : null,
     stages: ((S.stageSummaries && S.stageSummaries.length) ? S.stageSummaries : S.stages.map(st => ({ stageId: st.stageId, stageName: st.stageName, courseVersion: st.courseVersion, indexVersion: st.indexVersion, total: st.stats.total }))).map(x => ({ stageId: x.stageId, stageName: x.stageName, courseVersion: x.courseVersion, indexVersion: x.indexVersion, total: x.total })),
   });
+}
+async function collectDiagnostics() {
+  const out = {};
+  out.time = new Date().toISOString();
+  out.appVersion = APP_VERSION;
+  out.swController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+  try { out.swShell = (await promiseWithTimeout(caches.keys(), 2000, 'keys timeout')).filter(k => k.startsWith('m1-unified-shell-')).sort().pop() || ''; } catch (e) { out.swShell = 'error:' + ((e && e.message) || e); }
+  out.online = navigator.onLine;
+  out.userAgent = navigator.userAgent;
+  out.cachesApi = ('caches' in window);
+  out.indexedDb = ('indexedDB' in window);
+  out.offlineDbReady = OFFLINE.dbReady;
+  out.offlineDbError = OFFLINE.dbError || '';
+  out.offlineFresh = OFFLINE.fresh;
+  out.offlinePartsTracked = Object.keys(OFFLINE.partsMap || {}).length;
+  out.queue = OFFLINE.queue.map(x => ({ stageId: x.stageId || 1, part: x.part, state: x.state, done: x.done, total: x.total }));
+  out.busy = OFFLINE.running;
+  out.stageSummaries = (S.stageSummaries || []).map(x => ({ stageId: x.stageId, total: x.total, parts: x.parts }));
+  out.offlineDbParts = Object.values(OFFLINE.partsMap || {}).reduce((a, x) => { a[x.stageId] = a[x.stageId] || { tracked: 0, complete: 0, partial: 0, empty: 0, unknown: 0, have: 0, total: 0 }; const s = a[x.stageId]; s.tracked++; s[x.status] = (s[x.status] || 0) + 1; s.have += Number(x.have || 0); s.total += Number(x.total || 0); return a; }, {});
+  out.offlineStatusCurrent = OFFLINE.status ? { stageId: OFFLINE.status.stageId, supported: OFFLINE.status.supported, all: OFFLINE.status.all, hasUnknown: OFFLINE.status.hasUnknown, unknownParts: OFFLINE.status.unknownParts } : null;
+  try {
+    if (navigator.storage && navigator.storage.estimate) {
+      const e = await promiseWithTimeout(navigator.storage.estimate(), 4000, 'estimate timeout');
+      out.storage = { usage: e.usage, quota: e.quota, usageMB: e.usage ? +(e.usage / 1048576).toFixed(2) : null, quotaMB: e.quota ? +(e.quota / 1048576).toFixed(2) : null };
+    }
+  } catch (e) { out.storageError = (e && e.message) || String(e); }
+  try { out.persisted = navigator.storage && navigator.storage.persisted ? await promiseWithTimeout(navigator.storage.persisted(), 2000, 'persist timeout') : null; } catch (e) {}
+  out.records = Object.keys(RECORDS_MAP).length;
+  out.errors = M1_ERRORS.slice(-10);
+  return out;
+}
+async function openDiag() {
+  const el = $('#diagPanel'); if (!el) return;
+  closeAllPanels(); el.hidden = false;
+  const pre = $('#diagText'); if (pre) pre.textContent = '正在收集诊断信息…';
+  try { const d = await collectDiagnostics(); if (pre) pre.textContent = JSON.stringify(d, null, 2); }
+  catch (e) { if (pre) pre.textContent = '诊断失败：' + ((e && e.message) || e); }
+}
+function bindDiagEvents() {
+  const b = $('#diagBtn'); if (b) b.addEventListener('click', openDiag);
+  const c = $('#closeDiag'); if (c) c.addEventListener('click', () => { $('#diagPanel').hidden = true; });
+  const dp = $('#diagPanel'); if (dp) dp.addEventListener('click', e => { if (e.target.id === 'diagPanel') dp.hidden = true; });
+  const cp = $('#diagCopyBtn'); if (cp) cp.addEventListener('click', async () => {
+    const txt = ($('#diagText') && $('#diagText').textContent) || '';
+    try { await navigator.clipboard.writeText(txt); toast('诊断信息已复制'); }
+    catch (e) {
+      const ta = document.createElement('textarea'); ta.value = txt; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('诊断信息已复制'); } catch (e2) { toast('复制失败，请长按选择文本'); }
+      ta.remove();
+    }
+  });
+  const rf = $('#diagRefreshBtn'); if (rf) rf.addEventListener('click', openDiag);
 }
 async function openRecords() {
   const all = await allRecords();
@@ -2193,8 +2250,52 @@ function bindDictEvents() {
 }
 
 /* ---------- 离线资源 V3（按声音/阶段管理；Cache Storage 队列/暂停/只补缺失/检查修复/持久化） ---------- */
-const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0 };
+const OFFLINE = { status: null, statusMap: {}, queue: [], paused: false, running: false, current: null, gen: 0, loaded: false, timer: null, refreshSeq: 0, dbName: 'm1_offline_v1', db: null, dbPromise: null, dbReady: false, dbError: '', fresh: false, partsMap: {}, meta: {}, dbWriteChain: Promise.resolve(), failStreak: 0, pauseReason: '', matchTimeoutMs: 12000, openTimeoutMs: 8000, putTimeoutMs: 15000, lockToken: '', closing: false };
 function offlineSupported() { return ('caches' in window); }
+let OFFLINE_HEARTBEAT = null;
+let OFFLINE_BC = null;
+try {
+  window.addEventListener('pagehide', () => {
+    OFFLINE.closing = true;
+    if (OFFLINE.running) { OFFLINE.paused = true; OFFLINE.pauseReason = '页面已关闭，下载已暂停'; try { offlineSave(); } catch (e) {} }
+    offlineLockRelease();
+  });
+  window.addEventListener('beforeunload', () => { offlineLockRelease(); });
+} catch (e) {}
+try { if ('BroadcastChannel' in window) { OFFLINE_BC = new BroadcastChannel('m1_offline_sync'); OFFLINE_BC.addEventListener('message', e => { if (e && e.data && e.data.type === 'offline-changed') { refreshOfflineStatus().catch(() => {}); } }); } } catch (e) {}
+function offlineBroadcastChanged() { try { if (OFFLINE_BC) OFFLINE_BC.postMessage({ type: 'offline-changed', tab: TAB_ID, ts: Date.now() }); } catch (e) {} }
+function offlineReadLock() { try { const v = JSON.parse(localStorage.getItem(LS_OFFLINE_LOCK) || 'null'); return (v && typeof v === 'object') ? v : null; } catch (e) { return null; } }
+function offlineLockHeldByOther() {
+  const l = offlineReadLock(); if (!l || !l.tab || l.tab === TAB_ID) return false;
+  return (Date.now() - Number(l.ts || 0)) < 8000;
+}
+function offlineLockStillOwned() {
+  if (!OFFLINE.running) return true;
+  const l = offlineReadLock();
+  return !!(l && l.tab === TAB_ID && l.token && l.token === OFFLINE.lockToken);
+}
+function offlineLockAcquire() {
+  if (offlineLockHeldByOther()) return false;
+  const token = TAB_ID + '_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  OFFLINE.lockToken = token;
+  try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, token: token, ts: Date.now() })); } catch (e) {}
+  if (OFFLINE_HEARTBEAT) clearInterval(OFFLINE_HEARTBEAT);
+  OFFLINE_HEARTBEAT = setInterval(() => {
+    if (!OFFLINE.running) { clearInterval(OFFLINE_HEARTBEAT); OFFLINE_HEARTBEAT = null; return; }
+    const l = offlineReadLock();
+    // 只延长自己仍持有的锁；若被其他页接管（例如本页后台挂起超过8秒），绝不抢回
+    if (l && l.tab === TAB_ID && l.token === OFFLINE.lockToken) {
+      try { localStorage.setItem(LS_OFFLINE_LOCK, JSON.stringify({ tab: TAB_ID, token: OFFLINE.lockToken, ts: Date.now() })); } catch (e) {}
+    }
+  }, 2000);
+  return true;
+}
+function offlineLockRelease() {
+  if (OFFLINE_HEARTBEAT) { clearInterval(OFFLINE_HEARTBEAT); OFFLINE_HEARTBEAT = null; }
+  const l = offlineReadLock();
+  if (l && l.tab === TAB_ID && l.token === OFFLINE.lockToken) { try { localStorage.removeItem(LS_OFFLINE_LOCK); } catch (e) {} }
+  OFFLINE.lockToken = '';
+}
 function offlineVoiceIds() { return ['en_emma', 'zh_xiaoxiao']; }
 function entryStageId(e) { return Number(e && e.stageId) || 1; }
 function partResourceIds(part, stageId, voiceIds) {
@@ -2214,6 +2315,122 @@ function allStageResourceIds(stageId) {
   return out;
 }
 function urlForRes(id) { const r = resourceFor(id); return r ? new URL(r.file, location.href).href : ''; }
+/* ---------- 离线下载索引（IndexedDB m1_offline_v1，独立于学习记录库） ---------- */
+function offlineOpenDbRaw() {
+  return new Promise((resolve, reject) => {
+    if (!('indexedDB' in window)) return reject(new Error('no-indexeddb'));
+    const req = indexedDB.open(OFFLINE.dbName, 1);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains('files')) db.createObjectStore('files', { keyPath: 'id' });
+      if (!db.objectStoreNames.contains('parts')) db.createObjectStore('parts', { keyPath: 'key' });
+      if (!db.objectStoreNames.contains('stages')) db.createObjectStore('stages', { keyPath: 'stageId' });
+      if (!db.objectStoreNames.contains('meta')) db.createObjectStore('meta', { keyPath: 'key' });
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('offline-db-open-failed'));
+    req.onblocked = () => reject(new Error('offline-db-blocked'));
+  });
+}
+function offlineDbGetAll(db, store) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readonly');
+    const rq = tx.objectStore(store).getAll();
+    rq.onsuccess = () => resolve(rq.result || []);
+    rq.onerror = () => reject(rq.error);
+  });
+}
+async function offlineProbeLegacyCache(stages) {
+  if (!offlineSupported()) return false;
+  try {
+    const cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), 1500, 'open probe');
+    // 小/正常缓存可用 keys() 快速判断是否有历史文件；超大缓存 keys() 失败或超时也按“有旧缓存”保守处理
+    const keys = await promiseWithTimeout(cache.keys(), 600, 'keys probe');
+    return !!(keys && keys.length);
+  } catch (e) { return true; }
+}
+async function offlineDbInit() {
+  if (OFFLINE.db && OFFLINE.dbReady) return OFFLINE.db;
+  if (OFFLINE.dbPromise) return OFFLINE.dbPromise;
+  OFFLINE.dbPromise = (async () => {
+    try {
+      const db = await promiseWithTimeout(offlineOpenDbRaw(), 8000, '离线数据库打开超时');
+      OFFLINE.db = db;
+      const [parts, metas] = await Promise.all([offlineDbGetAll(db, 'parts'), offlineDbGetAll(db, 'meta')]);
+      OFFLINE.partsMap = {};
+      parts.forEach(p => { OFFLINE.partsMap[p.key] = p; });
+      OFFLINE.meta = {};
+      metas.forEach(m => { OFFLINE.meta[m.key] = m.value; });
+      if (!OFFLINE.meta.initialized) {
+        // 首次启用索引：用少量代表音频探测旧缓存是否存在（不做全量扫描）
+        let legacy = await offlineProbeLegacyCache(S.stages.length ? S.stages : [stageById('stage1')].filter(Boolean));
+        OFFLINE.fresh = !legacy;
+        OFFLINE.meta.initialized = true;
+        OFFLINE.meta.fresh = OFFLINE.fresh;
+        await offlineDbPutMeta('initialized', true);
+        await offlineDbPutMeta('fresh', OFFLINE.fresh);
+      } else {
+        OFFLINE.fresh = !!OFFLINE.meta.fresh;
+      }
+      OFFLINE.dbReady = true;
+      OFFLINE.dbError = '';
+      return db;
+    } catch (e) {
+      OFFLINE.dbReady = false;
+      OFFLINE.dbError = (e && e.message) || String(e);
+      OFFLINE.dbPromise = null;
+      return null;
+    }
+  })();
+  try { return await OFFLINE.dbPromise; } finally { /* keep resolved promise for reuse */ }
+}
+function offlineDbPutMeta(key, value) {
+  return new Promise((resolve, reject) => {
+    const db = OFFLINE.db; if (!db) return resolve();
+    const tx = db.transaction('meta', 'readwrite');
+    tx.objectStore('meta').put({ key: key, value: value });
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+function partSummaryKey(stageId, part) { return stageId + ':' + Number(part); }
+async function offlineDbIndexPart(stageId, part, cachedIds, allIds) {
+  if (!OFFLINE.dbReady) return;
+  await offlineDbInit();
+  if (!OFFLINE.db) return;
+  const db = OFFLINE.db;
+  const key = partSummaryKey(stageId, part);
+  const present = Array.from(new Set(cachedIds));
+  const total = allIds.length;
+  await new Promise((resolve, reject) => {
+    const tx = db.transaction(['files', 'parts'], 'readwrite');
+    const filesStore = tx.objectStore('files');
+    const partsStore = tx.objectStore('parts');
+    let pending = present.length;
+    if (!pending) {
+      // still update part record below
+    }
+    present.forEach(id => {
+      const rq = filesStore.get(id);
+      rq.onsuccess = () => {
+        const rec = rq.result || { id: id, owners: [] };
+        if (!Array.isArray(rec.owners)) rec.owners = [];
+        const okey = key;
+        if (rec.owners.indexOf(okey) < 0) rec.owners.push(okey);
+        rec.updatedAt = Date.now();
+        filesStore.put(rec);
+      };
+    });
+    const now = Date.now();
+    const recPart = { key: key, stageId: stageId, part: Number(part), total: total, have: present.length, complete: total > 0 && present.length === total, status: total > 0 && present.length === total ? 'complete' : (present.length ? 'partial' : 'empty'), haveIds: present, verifiedAt: now };
+    partsStore.put(recPart);
+    OFFLINE.partsMap[key] = recPart;
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
 function stageMb(stageId) {
   const st = stageById(stageId || S.homeStageId || 'stage1');
   let en = 0, zh = 0;
@@ -2317,8 +2534,9 @@ function offlineSummaryHTML(stageId) {
   const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
   const totalParts = st ? st.parts.length : 0;
   const pkg = `英文 Emma ${m.en} + 中文 ${m.zh} = ${m.all}`;
+  const unk = s.hasUnknown ? ` · ${s.unknownParts} 部分历史记录待确认（点「只补缺失 / 检查修复」识别，已存在文件不会重下）` : '';
   return `<b>${st ? st.stageName : ''}离线包</b>：${pkg}<br>` +
-    `整个${st ? st.stageName : ''}：已缓存 ${s.all.have} / ${s.all.total} 个音频文件 · 已完整下载 ${doneParts} / ${totalParts} 部分（${s.all.complete ? '已完整离线' : '未完整离线'}）`;
+    `整个${st ? st.stageName : ''}：已确认缓存 ${s.all.have} / ${s.all.total} 个音频文件 · 已完整下载 ${doneParts} / ${totalParts} 部分（${s.all.complete ? '已完整离线' : '未完整离线'}）${unk}`;
 }
 function offlineHomeSummaryText(stageId) {
   const sid = stageId || S.homeStageId || 'stage1';
@@ -2339,7 +2557,8 @@ function offlineHomeSummaryText(stageId) {
   const stageName = st ? st.stageName : '';
   if (s.all.complete) return `整个${stageName}已完整离线（${m.en}+${m.zh}=${m.all}）`;
   const doneParts = Object.values(s.parts || {}).filter(p => p.complete).length;
-  return `离线：已完整下载 ${doneParts} / ${(st ? st.parts.length : 0)} 部分 · 音频 ${s.all.have}/${s.all.total}`;
+  const unk = s.hasUnknown ? ` · ${s.unknownParts} 部分待确认` : '';
+  return `离线：已完整下载 ${doneParts} / ${(st ? st.parts.length : 0)} 部分 · 音频 ${s.all.have}/${s.all.total}${unk}`;
 }
 function updateOfflineHomeUI() {
   const hs = homeStage();
@@ -2353,37 +2572,60 @@ function updateOfflineHomeUI() {
   el.className = (s.all.complete && !q.length) ? 'ok' : (OFFLINE.running ? 'warn' : '');
   const hp = $('#homeStagePill'); // no-op
 }
+function buildOfflineStatusFromDb(stageId) {
+  const sid = stageId || S.offlineStageId || S.homeStageId || 'stage1';
+  const vids = offlineVoiceIds();
+  const empty = { supported: false, error: '', voiceIds: vids, stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 }, hasUnknown: false, unknownParts: 0 };
+  const st = stageById(sid);
+  if (!offlineSupported()) return Object.assign({}, empty, { error: 'no-caches-api' });
+  if (!OFFLINE.dbReady) return Object.assign({}, empty, { supported: !OFFLINE.dbError, error: OFFLINE.dbError ? ('db:' + OFFLINE.dbError) : '', checking: true });
+  if (!st) return Object.assign({}, empty, { supported: true });
+  const parts = {}; const presentAll = new Set(); let unknownParts = 0;
+  (st.parts || []).forEach(pr => {
+    const ids = partResourceIds(pr.part, sid, vids);
+    const total = ids.length;
+    const key = partSummaryKey(sid, pr.part);
+    const rec = OFFLINE.partsMap[key];
+    if (!rec || Number(rec.total) !== total) {
+      if (OFFLINE.fresh) parts[pr.part] = { total: total, have: 0, complete: false, status: 'empty', verifiedAt: null };
+      else { parts[pr.part] = { total: total, have: 0, complete: false, status: 'unknown', verifiedAt: null }; unknownParts++; }
+    } else {
+      const haveIds = Array.isArray(rec.haveIds) ? rec.haveIds : [];
+      const have = Math.min(total, haveIds.length);
+      const complete = total > 0 && have === total;
+      parts[pr.part] = { total: total, have: have, complete: complete, status: complete ? 'complete' : (have ? 'partial' : 'empty'), verifiedAt: rec.verifiedAt || null };
+      haveIds.forEach(id => presentAll.add(id));
+    }
+  });
+  const allIds = allStageResourceIds(sid);
+  let allHave = 0; allIds.forEach(id => { if (presentAll.has(id)) allHave++; });
+  return { supported: true, error: '', voiceIds: vids, stageId: sid, parts: parts,
+    all: { total: allIds.length, have: allHave, complete: allIds.length > 0 && allHave === allIds.length },
+    hasUnknown: unknownParts > 0, unknownParts: unknownParts };
+}
+async function offlineDbReloadSummaries() {
+  if (!OFFLINE.dbReady || !OFFLINE.db) return;
+  try {
+    const parts = await offlineDbGetAll(OFFLINE.db, 'parts');
+    OFFLINE.partsMap = {};
+    parts.forEach(p => { OFFLINE.partsMap[p.key] = p; });
+  } catch (e) {}
+}
 async function refreshOfflineStatus(stageId) {
   const seq = ++OFFLINE.refreshSeq;
   if (!OFFLINE.loaded) offlineLoad();
+  if (!OFFLINE.dbReady) await offlineDbInit();
+  else await offlineDbReloadSummaries();
+  if (seq !== OFFLINE.refreshSeq) return;
   let sid = stageId;
   if ((S.view === 'home' || S.view === 'parts') && $('#offlinePanel').hidden) {
     S.offlineStageId = S.homeStageId || 'stage1';
     sid = S.offlineStageId;
   }
   if (!sid) sid = (!$('#offlinePanel').hidden ? (S.offlineStageId || S.homeStageId) : (S.homeStageId || 'stage1')) || 'stage1';
-  const st = stageById(sid);
-  const baseEmpty = { supported: offlineSupported(), voiceIds: offlineVoiceIds(), stageId: sid, parts: {}, all: { complete: false, have: 0, total: 0 } };
-  let status;
-  if (!st || !offlineSupported()) status = baseEmpty;
-  else {
-    let set = null;
-    try { set = await promiseWithTimeout(cachedUrlSet(), 2500, 'cache.keys slow'); } catch (e) { set = null; }
-    if (set) status = await computeOfflineStatus(offlineVoiceIds(), sid, set);
-    else {
-      status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
-      if (!status.supported && status.error && seq === OFFLINE.refreshSeq) {
-        await new Promise(r => setTimeout(r, 800));
-        status = await computeOfflineStatusByMatch(offlineVoiceIds(), sid);
-      }
-    }
-  }
-  if (seq !== OFFLINE.refreshSeq) return; // 已有更新的刷新（如删除全部离线）覆盖本次结果
+  const status = buildOfflineStatusFromDb(sid);
+  if (seq !== OFFLINE.refreshSeq) return;
   OFFLINE.statusMap = OFFLINE.statusMap || {};
-  // 缓存接口偶尔响应慢时，不用“不支持”覆盖已经确认可用的状态
-  if (status && !status.supported && status.error && OFFLINE.statusMap[sid] && OFFLINE.statusMap[sid].supported) {
-    status = OFFLINE.statusMap[sid];
-  }
   OFFLINE.statusMap[sid] = status;
   OFFLINE.status = status;
   updateOfflineHomeUI();
@@ -2404,7 +2646,7 @@ function offlineProgressText() {
   }
   if (OFFLINE.queue.length && OFFLINE.paused) {
     const errs = OFFLINE.queue.filter(e => e.state === 'error').length;
-    return `队列已暂停：剩余 ${OFFLINE.queue.length} 部分` + (errs ? `（${errs} 部分有失败，可点「继续」重试）` : '') + '。点击「▶ 继续未完成下载」只补缺失文件。';
+    return (OFFLINE.pauseReason ? OFFLINE.pauseReason + '：' : '队列已暂停：') + `剩余 ${OFFLINE.queue.length} 部分` + (errs ? `（${errs} 部分有失败，可点「继续」重试）` : '') + '。点击「▶ 继续未完成下载」只补缺失文件。';
   }
   if (s && !s.supported) return '当前浏览器不支持离线缓存（微信内置浏览器或隐私/无痕模式不支持），请改用系统 Safari 或 Chrome 普通窗口打开本页再下载。';
   if (s && s.supported && s.all.complete) return `整个${st ? st.stageName : ''}已完整离线，可离线使用。`;
@@ -2457,7 +2699,7 @@ function offlineUpdateUI() {
       const expTotal = partResourceIds(p.part, sid, offlineVoiceIds()).length;
       const stt = (s && s.parts && s.parts[p.part]) || { total: expTotal, have: 0, complete: false };
       const job = offlineJobForPart(p.part, sid);
-      let label = stt.complete ? '已下载' : (stt.have ? `部分 ${stt.have}/${stt.total}` : '未下载');
+      let label = stt.status === 'unknown' ? '状态待确认' : (stt.complete ? '已下载' : (stt.have ? `部分 ${stt.have}/${stt.total}` : '未下载'));
       let extra = '';
       if (job) {
         if (job.state === 'running') { extra = job.total ? ` · 下载中 ${job.done}/${job.total}` : ' · 下载中…'; label = '队列中'; }
@@ -2472,7 +2714,7 @@ function offlineUpdateUI() {
         : checking ? `<button class="btn" disabled>检查中…</button>`
         : (job
           ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}" data-ostage="${sid}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
-          : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.have ? '补全' : '下载')}</button>`);
+          : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.status === 'unknown' ? '检查/补全' : (stt.have ? '补全' : '下载'))}</button>`);
       return `<div class="offline-row">
         <div class="ol-title">第${p.part}部分 · ${escapeHtml(p.title)}<div class="ol-sub">${p.total} 句 · ${stt.total} 个音频文件 · ${escapeHtml(label + extra)}</div></div>
         ${btn}
@@ -2504,33 +2746,64 @@ async function offlineFetchOne(url) {
   }
   throw lastErr || new Error('下载失败');
 }
+function offlineThrowIfLockLost() {
+  if (OFFLINE.closing) return;
+  if (!offlineLockStillOwned()) { const er = new Error('下载锁已被其他页面接管'); er.code = 'OFFLINE_LOCK_LOST'; throw er; }
+}
 async function offlineDownloadPart(entry, onProgress) {
   if (!offlineSupported()) throw new Error('当前环境不支持离线缓存');
+  await offlineDbInit();
+  offlineThrowIfLockLost();
   const gen = OFFLINE.gen;
   const sid = stageIdOfNum(entryStageId(entry));
-  const cache = await caches.open(AUDIO_CACHE);
-  const urls = Array.from(new Set(partResourceIds(entry.part, sid, entry.voiceIds || offlineVoiceIds()).map(urlForRes).filter(Boolean)));
+  let cache;
+  try { cache = await promiseWithTimeout(caches.open(AUDIO_CACHE), OFFLINE.openTimeoutMs || 8000, '缓存打开超时'); }
+  catch (e) { const er = new Error('离线缓存打开超时，请稍后重试'); er.code = 'OFFLINE_CACHE_TIMEOUT'; throw er; }
+  const ids = partResourceIds(entry.part, sid, entry.voiceIds || offlineVoiceIds());
+  const urlById = ids.map(id => urlForRes(id));
   // 不用 cache.keys() 全量枚举（Safari 在离线文件很多时会很慢甚至卡住），逐个 cache.match 只查本部分
-  const existFlags = [];
+  const existFlags = new Array(ids.length).fill(false);
   const EB = 40;
-  for (let i = 0; i < urls.length; i += EB) {
-    const chunk = urls.slice(i, i + EB);
-    const flags = await Promise.all(chunk.map(async u => { try { return !!(await cache.match(u)); } catch (e) { return false; } }));
-    flags.forEach(f => existFlags.push(f));
+  for (let i = 0; i < ids.length; i += EB) {
+    offlineThrowIfLockLost();
+    const end = Math.min(ids.length, i + EB);
+    const chunk = [];
+    for (let k = i; k < end; k++) chunk.push(k);
+    let flags;
+    try {
+      flags = await promiseWithTimeout(Promise.all(chunk.map(async k => {
+        const u = urlById[k]; if (!u) return false;
+        try { return !!(await cache.match(u)); } catch (e) { return false; }
+      })), OFFLINE.matchTimeoutMs || 12000, '离线缓存查询超时，请稍后重试');
+    } catch (e) { const er = new Error('离线缓存查询超时，请稍后重试'); er.code = 'OFFLINE_CACHE_TIMEOUT'; throw er; }
+    chunk.forEach((k, idx) => { existFlags[k] = flags[idx]; });
   }
-  const todo = urls.filter((u, i) => !existFlags[i]);
+  const todo = [];
+  for (let k = 0; k < ids.length; k++) { if (!existFlags[k] && urlById[k]) todo.push(k); }
+  const existingIds = ids.filter((_, k) => existFlags[k]);
+  offlineThrowIfLockLost();
+  // 先把已存在的旧缓存文件登记进索引（不重新下载）
+  if (existingIds.length) await offlineDbIndexPart(sid, entry.part, existingIds, ids);
   if (!todo.length) { onProgress(0, 0); return 0; }
   let done = 0, errors = 0, stopped = false;
   const total = todo.length;
+  const successFlags = new Array(ids.length).fill(false);
+  let lockLost = false;
   entry.total = total; entry.done = 0;
   const worker = async () => {
     while (!stopped) {
       if (OFFLINE.paused || OFFLINE.gen !== gen) { stopped = true; break; }
-      const u = todo.shift(); if (!u) break;
+      if (!OFFLINE.closing && !offlineLockStillOwned()) { lockLost = true; stopped = true; break; }
+      const k = todo.shift(); if (k === undefined) break;
+      const u = urlById[k];
       try {
-        const res = await offlineFetchOne(u);
-        if (OFFLINE.gen !== gen) { stopped = true; break; }
-        await cache.put(u, res);
+        if (urlById[k] === undefined) { errors++; }
+        else {
+          const res = await offlineFetchOne(u);
+          if (OFFLINE.gen !== gen) { stopped = true; break; }
+          await promiseWithTimeout(cache.put(u, res), OFFLINE.putTimeoutMs || 15000, '缓存写入超时');
+          successFlags[k] = true;
+        }
       } catch (e) { errors++; }
       done++;
       entry.done = done;
@@ -2539,43 +2812,79 @@ async function offlineDownloadPart(entry, onProgress) {
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   if (OFFLINE.gen !== gen) return 0;
-  if (OFFLINE.paused) return { paused: true, errors, total: urls.length };
+  if (!OFFLINE.closing && (lockLost || !offlineLockStillOwned())) { const er = new Error('下载锁已被其他页面接管'); er.code = 'OFFLINE_LOCK_LOST'; throw er; }
+  const cachedNow = ids.filter((_, k) => existFlags[k] || successFlags[k]);
+  if (OFFLINE.dbReady) await offlineDbIndexPart(sid, entry.part, cachedNow, ids);
+  if (OFFLINE.paused) return { paused: true, errors, total: ids.length };
   if (errors) throw new Error(`${errors} 个音频下载失败，点击重试或「只补缺失 / 检查修复」`);
   return total - todo.length;
 }
 async function offlineProcess() {
   if (OFFLINE.running) return;
   if (!OFFLINE.queue.some(e => e.state === 'pending')) { OFFLINE.paused = OFFLINE.queue.length > 0; offlineSave(); offlineUpdateUI(); return; }
+  if (offlineLockHeldByOther()) {
+    OFFLINE.paused = true; OFFLINE.pauseReason = '另一个页面正在下载离线资源';
+    offlineSave(); offlineUpdateUI(); toast('另一个页面正在下载离线资源，请先在该页面完成或暂停'); return;
+  }
+  if (!offlineLockAcquire()) { toast('另一个页面正在下载离线资源，请稍后'); return; }
   OFFLINE.running = true; OFFLINE.paused = false; offlineSave(); offlineUpdateUI();
   const gen = OFFLINE.gen;
   try {
-    while (OFFLINE.gen === gen && !OFFLINE.paused) {
+    while (OFFLINE.gen === gen && !OFFLINE.paused && offlineLockStillOwned()) {
       const entry = OFFLINE.queue.find(e => e.state === 'pending');
       if (!entry) break;
       entry.state = 'running'; entry.error = ''; entry.done = 0; entry.total = 0;
       OFFLINE.current = { part: entry.part, stageId: entryStageId(entry), done: 0, total: 0 };
+      const entryToken = OFFLINE.gen;
       offlineSave(); offlineUpdateUI();
       try {
+        const needSid = stageIdOfNum(entryStageId(entry));
+        if (!stageById(needSid)) await ensureStageLoaded(needSid);
         const res = await offlineDownloadPart(entry, (done, total) => {
           if (OFFLINE.current) { OFFLINE.current.done = done; OFFLINE.current.total = total; }
           offlineScheduleUI();
         });
-        if (OFFLINE.gen !== gen) break;
+        if (OFFLINE.gen !== gen || OFFLINE.gen !== entryToken) break;
+        OFFLINE.failStreak = 0; OFFLINE.pauseReason = '';
         if (res && res.paused) {
-          if (OFFLINE.paused) { entry.state = 'paused'; OFFLINE.current = null; offlineSave(); break; }
-          entry.state = 'pending'; OFFLINE.current = null; offlineSave(); continue;
+          if (OFFLINE.paused) { entry.state = 'paused'; OFFLINE.current = null; await refreshOfflineStatus(); offlineSave(); break; }
+          entry.state = 'pending'; OFFLINE.current = null; await refreshOfflineStatus(); offlineSave(); continue;
         }
         OFFLINE.queue = OFFLINE.queue.filter(e => e !== entry);
         OFFLINE.current = null;
         const cst = stageById(stageIdOfNum(entryStageId(entry)));
         await refreshOfflineStatus();
+        offlineBroadcastChanged();
         toast(`${cst ? cst.stageName : ''}第${entry.part}部分离线下载完成`);
         offlineSave(); offlineUpdateUI();
         if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
       } catch (e) {
         if (OFFLINE.gen !== gen) break;
+        if (OFFLINE.closing) { entry.state = 'paused'; OFFLINE.current = null; try { offlineSave(); } catch (e2) {} break; }
         entry.state = 'error'; entry.error = (e && e.message) || String(e);
         OFFLINE.current = null;
+        OFFLINE.failStreak = (OFFLINE.failStreak || 0) + 1;
+        const isCacheTimeout = e && e.code === 'OFFLINE_CACHE_TIMEOUT';
+        const isLockLost = e && e.code === 'OFFLINE_LOCK_LOST';
+        if (isLockLost) {
+          OFFLINE.paused = true;
+          OFFLINE.pauseReason = '下载锁已被其他页面接管，已暂停';
+          OFFLINE.queue.forEach(x => { if (x.state === 'pending' || x.state === 'running') x.state = 'paused'; });
+          await refreshOfflineStatus();
+          offlineSave(); offlineUpdateUI();
+          toast(OFFLINE.pauseReason);
+          break;
+        }
+        if (isCacheTimeout || OFFLINE.failStreak >= 1) {
+          OFFLINE.paused = true;
+          OFFLINE.pauseReason = isCacheTimeout ? '离线缓存响应超时，已自动暂停' : '下载失败，已自动暂停';
+          OFFLINE.queue.forEach(x => { if (x.state === 'pending') x.state = 'paused'; });
+          await refreshOfflineStatus();
+          offlineSave(); offlineUpdateUI();
+          toast(OFFLINE.pauseReason + '；请稍后点「继续未完成下载」重试');
+          break;
+        }
+        await refreshOfflineStatus();
         offlineSave(); offlineUpdateUI();
       }
     }
@@ -2585,6 +2894,8 @@ async function offlineProcess() {
       if (OFFLINE.paused && OFFLINE.queue.some(e => e.state === 'running')) OFFLINE.queue.forEach(e => { if (e.state === 'running') e.state = 'paused'; });
       await refreshOfflineStatus();
       OFFLINE.running = false;
+      offlineLockRelease();
+      offlineBroadcastChanged();
       offlineSave(); offlineUpdateUI(); updateOfflineHomeUI();
       if (S.view === 'home') renderHome();
     }
@@ -2597,6 +2908,7 @@ function enqueuePart(part, stageId) {
   if (!st || !st.parts.some(p => p.part === part)) return;
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (!OFFLINE.loaded) offlineLoad();
+  if (offlineLockHeldByOther()) { toast('另一个页面正在下载离线资源，请先在该页面完成或暂停'); return; }
   const snum = stageNumOf(sid);
   const s = offlineStageStatus(sid);
   const partStat = s && s.parts && s.parts[part];
@@ -2608,7 +2920,7 @@ function enqueuePart(part, stageId) {
   } else {
     OFFLINE.queue.push({ part, stageId: snum, partKey: radioPartKey(sid, part), voiceIds: offlineVoiceIds(), state: 'pending', error: '', done: 0, total: 0 });
   }
-  OFFLINE.paused = false;
+  OFFLINE.paused = false; OFFLINE.pauseReason = ''; OFFLINE.failStreak = 0;
   offlineSave(); offlineUpdateUI();
   offlineProcess();
 }
@@ -2618,6 +2930,7 @@ function enqueueAll(stageId) {
   if (!st) return;
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   if (!OFFLINE.loaded) offlineLoad();
+  if (offlineLockHeldByOther()) { toast('另一个页面正在下载离线资源，请先在该页面完成或暂停'); return; }
   if (OFFLINE.running) { toast('正在下载中，请稍候…'); return; }
   const snum = stageNumOf(sid);
   const s = offlineStageStatus(sid);
@@ -2631,7 +2944,7 @@ function enqueueAll(stageId) {
   });
   if (!OFFLINE.queue.length) { toast(`整个${st.stageName}已完整离线，可点「只补缺失 / 检查修复」检查`); offlineUpdateUI(); return; }
   OFFLINE.queue.sort((a, b) => (entryStageId(a) - entryStageId(b)) || (a.part - b.part));
-  OFFLINE.paused = false;
+  OFFLINE.paused = false; OFFLINE.pauseReason = ''; OFFLINE.failStreak = 0;
   offlineSave(); offlineUpdateUI();
   if (added) toast(`已加入${st.stageName}离线队列：${added} 个部分（共 ${OFFLINE.queue.length} 部分）`);
   offlineProcess();
@@ -2651,13 +2964,15 @@ function offlinePauseToggle() {
 }
 function offlineResume() {
   if (!OFFLINE.queue.length) { toast('没有未完成的离线下载'); return; }
+  if (offlineLockHeldByOther()) { toast('另一个页面正在下载离线资源，请先在该页面完成或暂停'); return; }
   if (OFFLINE.running) {
-    OFFLINE.paused = false;
+    OFFLINE.paused = false; OFFLINE.pauseReason = '';
     offlineSave(); offlineUpdateUI();
     return;
   }
+  OFFLINE.failStreak = 0;
   OFFLINE.queue.forEach(e => { if (e.state !== 'running') { e.state = 'pending'; e.error = ''; } });
-  OFFLINE.paused = false;
+  OFFLINE.paused = false; OFFLINE.pauseReason = '';
   offlineSave(); offlineUpdateUI();
   offlineProcess();
 }
@@ -2686,6 +3001,19 @@ async function offlineRepair(stageId) {
   toast(`检查修复：已加入 ${OFFLINE.queue.length} 个缺失部分（只下载缺失文件）`);
   offlineProcess();
 }
+function resourceNeededByUnknownPart(resId, excludeKey) {
+  if (OFFLINE.fresh) return false;
+  for (const st of S.stages) {
+    for (const pr of (st.parts || [])) {
+      const key = partSummaryKey(st.stageId, pr.part);
+      if (key === excludeKey) continue;
+      const rec = OFFLINE.partsMap[key];
+      if (rec && rec.status && rec.status !== 'unknown') continue;
+      if (partResourceIds(pr.part, st.stageId).indexOf(resId) >= 0) return true;
+    }
+  }
+  return false;
+}
 async function deletePart(part, stageId) {
   part = Number(part);
   const sid = stageId || S.homeStageId || 'stage1';
@@ -2694,24 +3022,54 @@ async function deletePart(part, stageId) {
   const snum = stageNumOf(sid);
   if (OFFLINE.running && OFFLINE.queue.some(e => e.part === part && entryStageId(e) === snum)) { toast('该部分正在下载，请先暂停或稍候'); return; }
   if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
+  if (offlineLockHeldByOther()) { toast('另一个页面正在下载离线资源，请先在该页面完成或暂停'); return; }
   const existing = OFFLINE.queue.find(e => e.part === part && entryStageId(e) === snum);
   if (existing) { OFFLINE.queue = OFFLINE.queue.filter(e => e !== existing); offlineSave(); }
   try {
-    const cache = await caches.open(AUDIO_CACHE);
-    const own = new Set(partResourceIds(part, sid));
-    const other = new Set();
-    S.stages.forEach(sx => (sx.parts || []).forEach(p => {
-      if (sx.stageId === sid && p.part === part) return;
-      partResourceIds(p.part, sx.stageId).forEach(id => other.add(id));
-    }));
-    let n = 0;
-    for (const id of own) {
-      if (other.has(id)) continue;
-      if (await cache.delete(urlForRes(id))) n++;
+    await offlineDbInit();
+    const key = partSummaryKey(sid, part);
+    const ids = partResourceIds(part, sid);
+    const present = new Set();
+    if (OFFLINE.dbReady && OFFLINE.db) {
+      const db = OFFLINE.db;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('files', 'readwrite');
+        const store = tx.objectStore('files');
+        ids.forEach(id => {
+          const rq = store.get(id);
+          rq.onsuccess = () => {
+            const rec = rq.result; if (!rec) return;
+            const owners = (rec.owners || []).filter(o => o !== key);
+            if (!owners.length) {
+              if (resourceNeededByUnknownPart(id, key)) { rec.owners = []; rec.legacyKeep = true; rec.updatedAt = Date.now(); store.put(rec); }
+              else { store.delete(id); present.add(id); }
+            } else { rec.owners = owners; rec.updatedAt = Date.now(); store.put(rec); }
+          };
+        });
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+      // part 记录改为未下载
+      const now = Date.now();
+      const recEmpty = { key: key, stageId: sid, part: part, total: ids.length, have: 0, complete: false, status: 'empty', haveIds: [], verifiedAt: now };
+      OFFLINE.partsMap[key] = recEmpty;
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction('parts', 'readwrite');
+        tx.objectStore('parts').put(recEmpty);
+        tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+      });
     }
-    toast(`已删除${st.stageName}第${part}部分离线文件 ${n} 个` + (own.size - n > 0 ? '（共用音频保留）' : ''));
+    let n = 0;
+    if (offlineSupported()) {
+      const cache = await caches.open(AUDIO_CACHE);
+      for (const id of present) {
+        if (await cache.delete(urlForRes(id))) n++;
+      }
+    }
+    toast(`已删除${st.stageName}第${part}部分离线文件 ${n} 个` + (present.size < ids.length ? '（其他已下载部分仍共用的音频保留）' : ''));
   } catch (e) { toast('删除失败：' + (e.message || e)); }
-  finally { await refreshOfflineStatus(); offlineUpdateUI(); }
+  finally { await refreshOfflineStatus(); offlineUpdateUI(); offlineBroadcastChanged(); }
 }
 async function deleteAllOffline() {
   OFFLINE.gen++;
@@ -2720,10 +3078,27 @@ async function deleteAllOffline() {
   offlineSave();
   try {
     if (offlineSupported()) await caches.delete(AUDIO_CACHE);
+    if (OFFLINE.dbReady && OFFLINE.db) {
+      const db = OFFLINE.db; const now = Date.now(); const recs = [];
+      S.stages.forEach(stx => (stx.parts || []).forEach(pr => {
+        const ids = partResourceIds(pr.part, stx.stageId);
+        const rec = { key: partSummaryKey(stx.stageId, pr.part), stageId: stx.stageId, part: pr.part, total: ids.length, have: 0, complete: false, status: 'empty', haveIds: [], verifiedAt: now };
+        recs.push(rec); OFFLINE.partsMap[rec.key] = rec;
+      }));
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction(['files', 'parts'], 'readwrite');
+        tx.objectStore('files').clear();
+        recs.forEach(r => tx.objectStore('parts').put(r));
+        tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error);
+      });
+      OFFLINE.fresh = true;
+      try { await offlineDbPutMeta('fresh', true); } catch (e) {}
+    }
     if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
     toast(offlineSupported() ? '已删除全部离线音频缓存和下载队列' : '已清空离线下载队列（当前浏览器不支持离线缓存）');
   } catch (e) { toast('删除失败：' + (e.message || e)); }
   await refreshOfflineStatus();
+  offlineBroadcastChanged();
   offlineUpdateUI(); updateOfflineHomeUI();
   if (S.view === 'home') renderHome();
   if (S.view === 'parts') renderPartsList();
@@ -2732,12 +3107,18 @@ async function openOffline() {
   closeAllPanels();
   if (!OFFLINE.loaded) offlineLoad();
   S.offlineStageId = S.homeStageId || 'stage1';
-  $('#offlinePanel').hidden = false;
-  const sumEl = $('#offlineSummary'); if (sumEl) sumEl.textContent = '正在加载离线资源…';
-  try { await withLoadNotice('正在加载离线资源…', ensureAllStagesLoaded); }
-  catch (e) { if (sumEl) sumEl.textContent = '加载失败，请检查网络后重试'; return; }
+  const panel = $('#offlinePanel'); panel.hidden = false;
   renderOfflinePanel();
-  refreshOfflineStatus(S.offlineStageId);
+  await offlineDbInit();
+  await refreshOfflineStatus(S.offlineStageId);
+  // 其余阶段后台加载，不阻塞离线面板首屏
+  ensureAllStagesLoaded().then(async () => {
+    if (OFFLINE.fresh && !Object.keys(OFFLINE.partsMap || {}).length) {
+      const legacy = await offlineProbeLegacyCache(S.stages);
+      if (legacy) { OFFLINE.fresh = false; try { await offlineDbPutMeta('fresh', false); } catch (e) {} }
+    }
+    if (!panel.hidden) { renderOfflinePanel(); await refreshOfflineStatus(S.offlineStageId); }
+  }).catch(() => {});
 }
 function bindOfflineEvents() {
   $('#offlineBtn').addEventListener('click', openOffline);
@@ -2786,7 +3167,7 @@ function anyPanelOpen() {
   });
 }
 function closeAllPanels() {
-  ['#practiceSettingsPanel', '#recordsPanel', '#offlinePanel', '#radioSettingsPanel', '#shortcutHelp', '#stageSheet', '#courseSwitcher'].forEach(sel => {
+  ['#practiceSettingsPanel', '#recordsPanel', '#offlinePanel', '#diagPanel', '#radioSettingsPanel', '#shortcutHelp', '#stageSheet', '#courseSwitcher'].forEach(sel => {
     const el = $(sel); if (el) el.hidden = true;
   });
   const tools = $('#toolsPanel');
@@ -2899,6 +3280,9 @@ function exposeDebug() {
       stats: homeStage() ? homeStage().stats : null,
     }),
     getRecords: allRecords,
+    diagnose: collectDiagnostics,
+    setOfflineMatchTimeout: (ms) => { OFFLINE.matchTimeoutMs = Math.max(50, Number(ms) || 12000); },
+    setOfflineTimeouts: (o) => { o = o || {}; if (o.match != null) OFFLINE.matchTimeoutMs = Math.max(50, Number(o.match)); if (o.open != null) OFFLINE.openTimeoutMs = Math.max(50, Number(o.open)); if (o.put != null) OFFLINE.putTimeoutMs = Math.max(50, Number(o.put)); },
     buildBackup,
     parseLegacy: (payload) => CoreLogic.previewLegacyMigration(payload, S.legacyMap),
     showLegacyPreview,
@@ -2989,6 +3373,7 @@ async function boot() {
   bindDictEvents();
   bindRadioEvents();
   bindOfflineEvents();
+  bindDiagEvents();
   loadPracticeRate();
   try {
     const [summaries, resources, samples, storedRecords] = await Promise.all([
