@@ -4,18 +4,18 @@
  * - 音频：独立缓存 m1-unified-audio-v1（缓存优先；带 Range 请求从缓存切片返回 206）
  * - 仅美音 Emma + 中文晓晓音频；无英音
  */
-const SHELL_CACHE = 'm1-unified-test-shell-v23';
+const SHELL_CACHE = 'm1-unified-test-shell-v24';
 const DATA_CACHE = 'm1-unified-test-data-v1';
 const AUDIO_CACHE = 'm1-unified-test-audio-v1';
 // 安装时只预缓存很小的页面外壳与阶段摘要；课程数据首次用到时按需缓存
 const SHELL = [
   './',
   'index.html',
-  'app.css?v=23',
-  'core-logic.js?v=23',
-  'radio-logic.js?v=23',
-  'dictation-logic.js?v=23',
-  'app.js?v=23',
+  'app.css?v=24',
+  'core-logic.js?v=24',
+  'radio-logic.js?v=24',
+  'dictation-logic.js?v=24',
+  'app.js?v=24',
   'data/stages_summary.json',
   'data/samples.json',
   'data/resources.json',
@@ -26,8 +26,13 @@ const SHELL = [
 self.addEventListener('install', event => {
   event.waitUntil((async () => {
     const cache = await caches.open(SHELL_CACHE);
-    // 必须全部核心文件成功写入后才安装完成；任一失败/超时则安装失败，保留旧版可用缓存，绝不激活半残外壳
-    await cache.addAll(SHELL);
+    // 必须全部核心文件成功写入后才安装完成；使用 no-store 避免升级时吃到旧 HTML/JS 的 HTTP 缓存
+    const fetched = await Promise.all(SHELL.map(async u => {
+      const res = await fetch(u, { cache: 'no-store' });
+      if (!res || !res.ok) throw new Error('shell fetch failed: ' + u);
+      return [u, res];
+    }));
+    for (const [u, res] of fetched) await cache.put(u, res);
     await self.skipWaiting();
   })());
 });

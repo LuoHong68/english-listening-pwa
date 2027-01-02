@@ -7,10 +7,10 @@
 <title>英语听说 · 统一学习</title>
 <link rel="icon" href="data:,">
 <link rel="manifest" href="manifest.webmanifest">
-<link rel="stylesheet" href="app.css?v=23">
+<link rel="stylesheet" href="app.css?v=24">
 <script>
 if ('serviceWorker' in navigator) {
-  navigator.serviceWorker.register('sw.js?v=23', { scope: './', updateViaCache: 'none' }).then(function (reg) { try { reg.update(); } catch (e) {} }).catch(function () {});
+  navigator.serviceWorker.register('sw.js?v=24', { scope: './', updateViaCache: 'none' }).then(function (reg) { try { reg.update(); } catch (e) {} }).catch(function () {});
 }
 </script>
 <style>
@@ -22,6 +22,7 @@ if ('serviceWorker' in navigator) {
 </style>
 </head>
 <body>
+<div id="testEnvBadge" style="position:fixed;left:50%;top:6px;transform:translateX(-50%);z-index:98;background:#f59e0b;color:#1f2937;font-size:12px;font-weight:700;padding:3px 12px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.15)">TEST 测试环境 · 不影响正式学习记录</div>
 <div id="bootOverlay"><div class="boot-card">正在加载课程数据…<div class="boot-sub">首次打开可能需要几秒，请稍候</div></div></div>
 <div id="screen" class="screen theme-light palette-BP size-normal" data-page="home">
 
@@ -562,9 +563,9 @@ if ('serviceWorker' in navigator) {
 
 <div id="toast" class="toast" hidden></div>
 
-<script src="core-logic.js?v=23"></script>
-<script src="radio-logic.js?v=23"></script>
-<script src="dictation-logic.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="core-logic.js?v=24"></script>
+<script src="radio-logic.js?v=24"></script>
+<script src="dictation-logic.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
