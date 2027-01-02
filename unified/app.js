@@ -548,14 +548,14 @@ function renderHome() {
 function partOfflineInfo(part, stageId) {
   const sid = stageId || S.homeStageId || 'stage1';
   const s = offlineStageStatus(sid);
-  if (!s) return { text: '检查中…', cls: '', complete: false, have: 0, total: 0 };
-  if (!s.supported) return { text: '离线不可用', cls: 'warn', complete: false, have: 0, total: 0 };
+  if (!s) return { text: '检查中…', cls: '', complete: false, have: 0, total: 0, supported: undefined };
+  if (!s.supported) return { text: '离线不可用', cls: 'warn', complete: false, have: 0, total: 0, supported: false };
   const p = s.parts && s.parts[part];
-  if (!p) return { text: '离线未知', cls: '', complete: false, have: 0, total: 0 };
+  if (!p) return { text: '离线未知', cls: '', complete: false, have: 0, total: 0, supported: true };
   const job = offlineJobForPart(part, sid);
-  if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false, have: p.have || 0, total: p.total || 0 };
-  if (p.complete) return { text: '已下载', cls: 'ok', complete: true, have: p.have, total: p.total };
-  return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false, have: p.have || 0, total: p.total || 0 };
+  if (job) return { text: job.state === 'running' ? `下载中 ${job.progress || ''}` : '排队中', cls: 'warn', complete: false, have: p.have || 0, total: p.total || 0, supported: true };
+  if (p.complete) return { text: '已下载', cls: 'ok', complete: true, have: p.have, total: p.total, supported: true };
+  return { text: p.have ? `部分 ${p.have}/${p.total}` : '未下载', cls: '', complete: false, have: p.have || 0, total: p.total || 0, supported: true };
 }
 let partsQuery = '';
 function lastPracticePartNo() {
@@ -598,7 +598,7 @@ function renderPartsList() {
         <button class="btn" data-act="practice-A" data-part="${p.part}" data-stage="${sid}"${p.aOnly ? '' : ' disabled'}>⚡ 速练 (${p.aOnly})</button>
         <button class="btn" data-act="practice-B" data-part="${p.part}" data-stage="${sid}"${p.bOnly ? '' : ' disabled'}>🎧 精练 (${p.bOnly})</button>
         <button class="btn" data-act="radio" data-part="${p.part}" data-stage="${sid}">🎧 随身听</button>
-        <button class="btn" data-act="${job ? 'queued' : (off.complete ? 'del-part' : 'dl-part')}" data-part="${p.part}" data-stage="${sid}"${job ? ' disabled' : ''}>${job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线'))}</button>
+        <button class="btn" data-act="${off.supported === false ? 'unsupported' : (job ? 'queued' : (off.complete ? 'del-part' : 'dl-part'))}" data-part="${p.part}" data-stage="${sid}"${(job || off.supported === false) ? ' disabled' : ''}>${off.supported === false ? '离线不可用' : (job ? '排队/下载中' : (off.complete ? '删除离线' : (off.have ? '补全离线' : '下载离线')))}</button>
       </div>
     </div>`;
   }).join('');
@@ -2351,6 +2351,7 @@ function offlineProgressText() {
     const errs = OFFLINE.queue.filter(e => e.state === 'error').length;
     return `队列已暂停：剩余 ${OFFLINE.queue.length} 部分` + (errs ? `（${errs} 部分有失败，可点「继续」重试）` : '') + '。点击「▶ 继续未完成下载」只补缺失文件。';
   }
+  if (s && !s.supported) return '当前浏览器不支持离线缓存（微信内置浏览器或隐私/无痕模式不支持），请改用系统 Safari 或 Chrome 普通窗口打开本页再下载。';
   if (s && s.supported && s.all.complete) return `整个${st ? st.stageName : ''}已完整离线，可离线使用。`;
   if (s && s.supported) return `可点击「下载整个${st ? st.stageName : ''}」，也可按部分加入队列连续下载。`;
   return '';
@@ -2379,7 +2380,7 @@ function offlineUpdateUI() {
   const tabs = $('#offlineStageTabs');
   if (tabs) tabs.innerHTML = S.stages.map(x => `<button class="state ${x.stageId === sid ? 'on' : ''}" data-ostage="${x.stageId}">${escapeHtml(x.stageName)}</button>`).join('');
   const stName = st ? st.stageName : '';
-  const dl = $('#downloadAllBtn'); if (dl) { dl.disabled = OFFLINE.running; dl.textContent = OFFLINE.running ? '⬇ 下载中…' : (s && s.all.complete && !OFFLINE.queue.some(e => entryStageId(e) === stageNumOf(sid)) ? '✓ 已全部离线（可检查修复）' : `⬇ 下载整个${stName}`); }
+  const dl = $('#downloadAllBtn'); if (dl) { dl.disabled = OFFLINE.running || (s && !s.supported); dl.textContent = OFFLINE.running ? '⬇ 下载中…' : (s && s.all.complete && !OFFLINE.queue.some(e => entryStageId(e) === stageNumOf(sid)) ? '✓ 已全部离线（可检查修复）' : `⬇ 下载整个${stName}`); }
   const pause = $('#offlinePauseBtn');
   if (pause) {
     pause.hidden = !(OFFLINE.running || (OFFLINE.paused && OFFLINE.queue.some(e => e.state === 'paused')));
@@ -2408,9 +2409,12 @@ function offlineUpdateUI() {
         else if (job.state === 'paused') { label = '已暂停'; }
         else if (job.state === 'error') { label = '失败：' + (job.error || '网络错误'); }
       }
-      const btn = job
-        ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}" data-ostage="${sid}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
-        : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.have ? '补全' : '下载')}</button>`;
+      const unsupported = s && !s.supported;
+      const btn = unsupported
+        ? `<button class="btn" disabled>离线不可用</button>`
+        : (job
+          ? (job.state === 'error' ? `<button class="btn" data-oretry="${p.part}" data-ostage="${sid}">重试</button>` : `<button class="btn" disabled>${job.state === 'pending' ? '排队中' : job.state === 'paused' ? '已暂停' : '下载中'}</button>`)
+          : `<button class="btn" data-odl="${p.part}" data-ostage="${sid}" ${OFFLINE.running ? 'disabled' : ''}>${stt.complete ? '删除' : (stt.have ? '补全' : '下载')}</button>`);
       return `<div class="offline-row">
         <div class="ol-title">第${p.part}部分 · ${escapeHtml(p.title)}<div class="ol-sub">${p.total} 句 · ${stt.total} 个音频文件 · ${escapeHtml(label + extra)}</div></div>
         ${btn}
@@ -2645,15 +2649,14 @@ async function deletePart(part, stageId) {
   finally { await refreshOfflineStatus(); offlineUpdateUI(); }
 }
 async function deleteAllOffline() {
-  if (!offlineSupported()) { toast('当前环境不支持离线缓存'); return; }
   OFFLINE.gen++;
   OFFLINE.queue = []; OFFLINE.paused = false; OFFLINE.current = null;
   OFFLINE.running = false;
   offlineSave();
   try {
-    await caches.delete(AUDIO_CACHE);
+    if (offlineSupported()) await caches.delete(AUDIO_CACHE);
     if (OFFLINE.timer) { clearTimeout(OFFLINE.timer); OFFLINE.timer = null; }
-    toast('已删除全部离线音频缓存和下载队列');
+    toast(offlineSupported() ? '已删除全部离线音频缓存和下载队列' : '已清空离线下载队列（当前浏览器不支持离线缓存）');
   } catch (e) { toast('删除失败：' + (e.message || e)); }
   await refreshOfflineStatus();
   offlineUpdateUI(); updateOfflineHomeUI();
