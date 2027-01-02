@@ -1,0 +1,570 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f6f2">
+<title>英语听说 · 统一学习</title>
+<link rel="icon" href="data:,">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="app.css?v=22">
+<script>
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js?v=22', { scope: './', updateViaCache: 'none' }).then(function (reg) { try { reg.update(); } catch (e) {} }).catch(function () {});
+}
+</script>
+<style>
+#bootOverlay{position:fixed;inset:0;z-index:99;display:flex;align-items:center;justify-content:center;background:#f7f6f2;color:#263238;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;padding:24px;text-align:center}
+#bootOverlay.hidden{display:none}
+#bootOverlay .boot-card{max-width:340px;font-size:16px;line-height:1.7}
+#bootOverlay .boot-sub{font-size:13px;color:#6b7a80;margin-top:8px}
+#bootOverlay button{margin-top:16px;padding:10px 22px;border:0;border-radius:12px;background:#1f7a68;color:#fff;font-size:15px}
+</style>
+</head>
+<body>
+<div id="bootOverlay"><div class="boot-card">正在加载课程数据…<div class="boot-sub">首次打开可能需要几秒，请稍候</div></div></div>
+<div id="screen" class="screen theme-light palette-BP size-normal" data-page="home">
+
+<header class="top app-top">
+  <button id="backBtn" class="icon-btn left" hidden aria-label="返回">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+  </button>
+  <div class="titles">
+    <div class="t1" id="appTitle">英语学习</div>
+    <div class="t2" id="appSub">第一阶段 · 仅美音 Emma</div>
+  </div>
+  <div class="top-right">
+    <button id="shortcutBtn" class="icon-btn help-btn" aria-label="键盘快捷键说明" title="键盘快捷键 (?)">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.4-3 4.2"/><circle cx="12" cy="18" r=".9" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button id="settingsBtn" class="icon-btn" aria-label="设置">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="app-main">
+  <!-- ================= 首页 ================= -->
+  <section id="viewHome" class="view home-view">
+    <div class="home-grid">
+      <div class="home-left">
+        <button class="stage-pill" id="homeStagePill" aria-haspopup="dialog"><span id="homeStageName">第一阶段</span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>
+          <small id="homeStageCount">共 1,150 条</small>
+        </button>
+        <button class="continue-card" id="continueCard">
+          <div class="wave-deco">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 10v4M8 7v10M12 4v16M16 7v10M20 10v4"/></svg>
+          </div>
+          <div class="continue-kicker"><i></i>继续学习</div>
+          <div class="continue-main">
+            <div>
+              <div class="continue-title" id="continueTitle">英语精练</div>
+              <div class="continue-sub" id="continueSub">第 6 部分 · 上次练到 300 / 729</div>
+            </div>
+            <span class="continue-play">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M8 5.3v13.4L19 12z" fill="currentColor" stroke="none"/></svg>
+            </span>
+          </div>
+          <div class="continue-progress"><span id="continueProgress" style="width:41.1%"></span></div>
+        </button>
+        <div class="note" id="homeCourseMeta"></div>
+        <div class="note" id="appVersionMeta">当前版本：m1-3.2 · SW 缓存：检查中…</div>
+      </div>
+      <div class="home-right">
+        <div class="section-label">学习模式</div>
+        <div class="mode-list">
+          <button class="mode-card" id="enterA">
+            <span class="mode-icon speed">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M13.2 2.5L5 13.2h5.7l-1 8.3 8.3-11h-5.7z"/></svg>
+            </span>
+            <span class="mode-text"><span class="mode-name">英语速练</span><span class="mode-desc">单词与短表达 · 快速反应</span><span class="mode-resume" id="resumeA"></span></span>
+            <span class="mode-count"><span id="countA">421</span> 条
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="mode-card" id="enterB">
+            <span class="mode-icon intensive">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14a8 8 0 0 1 16 0"/><path d="M4 14v4a2 2 0 0 0 2 2h2v-6H4z"/><path d="M20 14v4a2 2 0 0 1-2 2h-2v-6h4z"/></svg>
+            </span>
+            <span class="mode-text"><span class="mode-name">英语精练</span><span class="mode-desc">精听 · 跟读 · 听写</span><span class="mode-resume" id="resumeB"></span></span>
+            <span class="mode-count"><span id="countB">729</span> 条
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+          <button class="mode-card" id="enterRadio">
+            <span class="mode-icon radio">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="2.2"/><path d="M7.8 7.8a6 6 0 0 0 0 8.4M16.2 7.8a6 6 0 0 1 0 8.4M4.9 4.9a10 10 0 0 0 0 14.2M19.1 4.9a10 10 0 0 1 0 14.2"/></svg>
+            </span>
+            <span class="mode-text"><span class="mode-name">随身听</span><span class="mode-desc">大字幕播放器 · 连续听</span></span>
+            <span class="mode-count">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 6l6 6-6 6"/></svg>
+            </span>
+          </button>
+        </div>
+        <div class="home-links">
+          <button class="home-link" id="openCatalogBtn"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h7a3 3 0 0 1 3 3v13a3 3 0 0 0-3-3H2z"/><path d="M22 4h-7a3 3 0 0 0-3 3v13a3 3 0 0 1 3-3h7z"/></svg>
+            <span id="openCatalogLabel">全部课程 · 10 个部分</span></span><span class="right">›</span></button>
+          <button class="home-link" id="offlineBtn"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l4-4m-4 4l-4-4M4 19h16"/></svg>
+            离线资源</span><span class="right"><span id="homeOfflineSummary">检查中…</span></span></button>
+          <button class="home-link" id="recordsBtn"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19V5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2z"/><path d="M8 7h7M8 11h7"/></svg>
+            学习记录</span><span class="right">›</span></button>
+          <button class="home-link" id="diagBtn"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l8 4v5c0 5-3.4 8-8 9-4.6-1-8-4-8-9V7z"/><path d="M12 8v5M12 16h.01"/></svg>
+            系统诊断</span><span class="right">›</span></button>
+          <button class="home-link" id="enterSamples"><span class="left">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            阶段 2/3 只读验收样本</span><span class="right">›</span></button>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= 课程目录 ================= -->
+  <section id="viewCatalog" class="view catalog-view" hidden>
+    <div class="progress-wrap">
+      <div class="progress-meta"><span id="catalogTitle">课程目录</span><span class="count" id="catalogCount"></span></div>
+    </div>
+    <div class="catalog-tools card">
+      <input id="catalogSearch" type="search" placeholder="搜索英文 / 中文 / ID" autocomplete="off">
+      <div class="row3" id="catalogFilter" style="margin-top:8px">
+        <button class="state on" data-mod="all">全部</button>
+        <button class="state" data-mod="A">速练 A</button>
+        <button class="state" data-mod="B">精练 B</button>
+      </div>
+      <div class="row2 second">
+        <button id="catalogPracticeA" class="btn">⚡ 速练本部分</button>
+        <button id="catalogPracticeB" class="btn">🎧 精练本部分</button>
+      </div>
+      <div class="row2 second">
+        <button id="catalogRadio" class="btn">🎧 随身听本部分</button>
+        <button id="catalogOffline" class="btn">⬇ 离线管理</button>
+      </div>
+      <div class="row2 second">
+        <button id="catalogBackParts" class="btn">← 返回部分列表</button>
+      </div>
+    </div>
+    <div id="catalogList" class="catalog-list"></div>
+  </section>
+
+  <!-- 部分列表（首页“全部课程”进入） -->
+  <section id="viewParts" class="view parts-view" hidden>
+    <div class="progress-wrap"><div class="progress-meta"><span id="partsStageTitle">第一阶段 · 10 个部分</span><span class="count" id="partsCount"></span></div></div>
+    <div class="parts-tools card">
+      <div class="search-wrap" style="position:relative;margin-bottom:8px">
+        <input id="partsSearch" type="search" placeholder="搜索课程主题或部分编号（如 第6部分 / 6 / 1-6）" autocomplete="off" style="width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#FAFBF7;font-size:14px;outline:none">
+      </div>
+      <div class="row2 second" style="margin-bottom:8px">
+        <button id="partsLocateBtn" class="btn">定位上次学习</button>
+        <button id="partsJumpBtn" class="btn">回到顶部</button>
+      </div>
+      <button id="downloadStageQuickBtn" class="btn primary">⬇ 下载整个第一阶段离线包</button>
+      <div class="note" id="partsOfflineNote"></div>
+    </div>
+    <div id="partsList" class="parts-list"></div>
+  </section>
+
+  <!-- ================= 学习页（速练/精练共用） ================= -->
+  <section id="viewPractice" class="view practice-view" hidden>
+    <div class="progress-wrap">
+      <div class="progress-meta">
+        <button class="course-trigger" id="practiceCourseTrigger" aria-haspopup="dialog"><i></i><span id="practiceScopeLabel"></span>
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg>
+        </button>
+        <span class="count" id="idxText">1 / 1</span>
+      </div>
+      <div class="progress-track"><div id="practiceProgress" class="progress-fill" style="width:0%"></div></div>
+      <span id="audioState" class="note" hidden></span>
+    </div>
+    <div id="practiceContent" class="practice-content"></div>
+    <div class="intensive-bottom" id="practiceBottom">
+      <div class="transport tl-icons">
+        <button class="side" id="prevBtn" aria-label="上一条" title="上一条">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5v14" stroke-width="2.2"/><path d="M18.5 6.2v11.6L9.4 12z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="play-btn" id="playBtn" aria-label="播放" title="播放 / 暂停">
+          <svg class="ic-play" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5.3v13.4L19 12z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="side" id="nextBtn" aria-label="下一条" title="下一条">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 5v14" stroke-width="2.2"/><path d="M5.5 6.2v11.6l9.1-5.8z" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+      <div id="practiceHints" class="hints"></div>
+      <div id="practiceDifficulty" class="difficulty"></div>
+      <div class="divider-soft" id="practiceTrainDivider"></div>
+      <div class="train-row" id="practiceTrainRow">
+        <button class="train-btn" id="dictBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg>听写</button>
+        <button class="train-btn" id="openRecBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>跟读</button>
+        <button class="train-btn" id="openRetestBtn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17 2l4 4-4 4"/><path d="M3 11V9a4 4 0 0 1 4-4h14"/><path d="M7 22l-4-4 4-4"/><path d="M21 13v2a4 4 0 0 1-4 4H3"/></svg>复测</button>
+      </div>
+    </div>
+  </section>
+</main>
+</div>
+
+<!-- ================= 学习设置（速练/精练/外观） ================= -->
+<div id="practiceSettingsPanel" class="panel" hidden>
+  <div class="panel-in sheet settings-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">学习设置</div><button id="closePracticeSettings" class="sheet-done">完成</button></div>
+    <div class="sheet-label">难度范围（跨速练/精练/随身听共享；切换后重建当前队列）</div>
+    <div class="seg seg-5" id="practiceFilterRow">
+      <button data-pfilter="all">全部</button>
+      <button data-pfilter="none">未分级</button>
+      <button data-pfilter="easy">简单</button>
+      <button data-pfilter="normal">一般</button>
+      <button data-pfilter="hard">困难</button>
+    </div>
+    <div id="speedDirWrap">
+      <div class="sheet-label">速练训练方向</div>
+      <div class="seg" id="speedDirRow">
+        <button data-speeddir="en2zh">听英想中</button>
+        <button data-speeddir="zh2en">听中想英</button>
+      </div>
+    </div>
+    <div class="sheet-label">练习语速</div>
+    <div class="sheet-card"><div class="sheet-row"><span class="k">默认语速</span>
+      <select id="practiceRate" class="inline-select">
+        <option value="0.7">0.70×</option><option value="0.8">0.80×</option><option value="0.9">0.90×</option>
+        <option value="1" selected>1.00×</option><option value="1.1">1.10×</option><option value="1.2">1.20×</option>
+      </select></span></div>
+    </div>
+    <div class="sheet-label">英文字号</div>
+    <div class="seg" id="uiSizeRow">
+      <button data-uisize="normal">标准</button>
+      <button data-uisize="large">大</button>
+      <button data-uisize="xlarge">特大</button>
+    </div>
+    <div class="sheet-label">外观</div>
+    <div class="seg" id="uiThemeRow">
+      <button data-uitheme="light">浅色（暖纸白）</button>
+      <button data-uitheme="dark">深色</button>
+    </div>
+    <div class="note" id="practiceSettingsNote"></div>
+  </div>
+</div>
+
+<!-- ================= 跟读 / 复测工具 ================= -->
+<div id="toolsPanel" class="panel" hidden>
+  <div class="panel-in sheet tools-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">跟读与复测</div><button id="closeTools" class="sheet-done">完成</button></div>
+    <div class="tools-block">
+      <div class="label">无字幕复测（隐藏文字，1.0× 正常语速再听一遍）</div>
+      <button id="retestBtn" class="btn wide">🔁 无字幕复测</button>
+      <div class="row2" id="retestRow" hidden>
+        <button class="state" data-retest="pass">能听懂</button>
+        <button class="state" data-retest="fail">还不能</button>
+      </div>
+      <div class="note" id="retestNote"></div>
+    </div>
+    <div class="divider"></div>
+    <div class="tools-block">
+      <div class="label">跟读录音对比</div>
+      <div class="row2">
+        <button id="recBtn" class="btn">🎙 开始录音</button>
+        <button id="playMineBtn" class="btn" disabled>▶ 我的录音</button>
+      </div>
+      <div class="row2 second">
+        <button id="playOrigBtn" class="btn">▶ 原声</button>
+        <button id="compareBtn" class="btn" disabled>🔁 原声→我的</button>
+      </div>
+      <div class="note" id="recNote"></div>
+    </div>
+  </div>
+</div>
+
+<!-- ================= 系统诊断面板 ================= -->
+<div id="diagPanel" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">系统诊断</div><button id="closeDiag" class="sheet-done">关闭</button></div>
+    <pre id="diagText" class="note" style="white-space:pre-wrap;word-break:break-word;max-height:55vh;overflow:auto;font-size:12px;line-height:1.55"></pre>
+    <div class="row2">
+      <button id="diagCopyBtn" class="btn primary">复制诊断信息</button>
+      <button id="diagRefreshBtn" class="btn">重新检查</button>
+    </div>
+    <div class="note">诊断只读取版本、能力检测与离线汇总记录，不扫描全部缓存文件，不会修改学习数据。</div>
+  </div>
+</div>
+
+<!-- ================= 记录面板 ================= -->
+<div id="recordsPanel" class="panel" hidden>
+  <div class="panel-in sheet records-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">学习记录</div><button id="closePanel" class="sheet-done">关闭</button></div>
+    <div id="recordsSummary" class="note"></div>
+    <div id="recordsList" class="records-list"></div>
+    <div class="row2">
+      <button id="exportBtn" class="btn">导出记录 JSON</button>
+      <label class="btn file-btn">导入记录<input id="importInput" type="file" accept="application/json" hidden></label>
+    </div>
+    <div class="note">记录保存在本机 IndexedDB（独立于旧应用）；清除浏览器数据会丢失，建议定期导出。</div>
+    <div class="divider"></div>
+    <div class="label">旧记录迁移预览（只读，不写入、不修改旧应用）</div>
+    <div class="row2">
+      <label class="btn file-btn">选择旧记录 JSON<input id="legacyInput" type="file" accept="application/json" hidden></label>
+      <button id="legacySameOriginBtn" class="btn">读取本机旧应用记录</button>
+    </div>
+    <div class="note">支持旧应用 localStorage 对象（elp_marks_v1 / elpv_marks_v1 等）或旧 ID 数组；只显示可映射的新 ID 与未匹配项。</div>
+    <div id="legacyPreview" class="legacy-preview" hidden></div>
+  </div>
+</div>
+
+<!-- ================= 键盘快捷键说明 ================= -->
+<div id="shortcutHelp" class="panel shortcut-panel" hidden>
+  <div class="panel-in sheet shortcut-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">键盘快捷键</div><button id="shortcutClose" class="sheet-done">关闭</button></div>
+    <div class="shortcut-list">
+      <div class="shortcut-row"><span class="keys"><kbd>Space</kbd></span><span>播放 / 暂停</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>←</kbd> <kbd>→</kbd></span><span>上一句 / 下一句（切句后立即播放）</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>R</kbd></span><span>重播当前句</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>E</kbd> <kbd>C</kbd> <kbd>P</kbd> <kbd>G</kbd> <kbd>S</kbd></span><span>英文 / 中文 / 音标 / 分段 / 慢速提示（随身听中 E/C 切换字幕）</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></span><span>难度分级：简单 / 一般 / 困难（再按一次取消）</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>Esc</kbd></span><span>关闭弹层 / 退出沉浸 / 返回</span></div>
+      <div class="shortcut-row"><span class="keys"><kbd>?</kbd></span><span>打开或关闭本说明</span></div>
+    </div>
+    <div class="note">在输入框、听写输入或下拉框中不会触发快捷键；有弹层时只响应 Esc；焦点在按钮上时空格 / 回车优先触发按钮。</div>
+  </div>
+</div>
+
+<!-- ================= V3 阶段选择面板 ================= -->
+<div id="stageSheet" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">选择学习阶段</div><button id="closeStageSheet" class="sheet-done">完成</button></div>
+    <div id="stageSheetList"></div>
+    <div class="note" style="margin-top:10px">已收录第一阶段、第二阶段、第三阶段、第四阶段（Emma + 晓晓配音）；切换阶段只改变首页/全部课程/离线管理范围，不改变已有学习记录、断点和离线队列。</div>
+  </div>
+</div>
+
+<!-- ================= V3 学习页课程快速切换面板 ================= -->
+<div id="courseSwitcher" class="panel" hidden>
+  <div class="panel-in sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">选择课程</div><button id="closeCourseSwitcher" class="sheet-done">关闭</button></div>
+    <div class="note" id="switcherScopeNote" style="margin-bottom:8px"></div>
+    <div id="switcherList" class="switcher-list"></div>
+  </div>
+</div>
+
+<!-- ================= 离线资源面板 ================= -->
+<div id="offlinePanel" class="panel" hidden>
+  <div class="panel-in sheet offline-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">离线资源</div><button id="closeOffline" class="sheet-done">关闭</button></div>
+    <div id="offlineStageTabs" class="seg" style="margin-bottom:8px"></div>
+    <div class="offline-hero">
+      <div id="offlineSummary" class="offline-summary">正在检查离线状态…</div>
+      <div class="offline-progress-track"><div id="offlineProgressBar" class="offline-progress-fill" style="width:0%"></div></div>
+      <div class="note" id="offlineProgress"></div>
+      <div class="row3 offline-actions">
+        <button id="downloadAllBtn" class="btn primary">⬇ 下载整个第一阶段</button>
+        <button id="offlinePauseBtn" class="btn" disabled>⏸ 暂停</button>
+        <button id="offlineRepairBtn" class="btn">只补缺失 / 检查修复</button>
+      </div>
+      <div class="row2 second">
+        <button id="offlineResumeBtn" class="btn" hidden>▶ 继续未完成下载</button>
+        <button id="deleteAllBtn" class="btn">删除全部离线</button>
+      </div>
+    </div>
+    <div class="label small">按部分离线（可连续加入队列）</div>
+    <div id="offlinePartsList" class="offline-parts"></div>
+    <div class="note">离线包按阶段独立统计与下载；英文 Emma 美音 + 中文晓晓。队列会记住（跨阶段按阶段/部分区分）；iPhone 进入后台可能暂停，回到前台点「继续未完成下载」即可只补缺失文件。</div>
+  </div>
+</div>
+
+<!-- ================= 随身听页面 ================= -->
+<div id="radioPanel" class="panel radio-panel" hidden>
+  <div class="radio-page">
+    <div class="topbar radio-topbar">
+      <button id="closeRadio" class="icon-btn left" aria-label="返回">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+      </button>
+      <div class="top-title">随身听</div>
+      <button id="radioSettingsBtn" class="icon-btn right" aria-label="播放设置">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>
+      </button>
+    </div>
+    <div class="radio-immersive-meta" id="radioImmersiveMeta" hidden></div>
+    <div class="progress-wrap radio-progress">
+      <div class="progress-meta"><button class="course-trigger" id="radioCourseTrigger" aria-haspopup="dialog"><i></i><span id="radioScopeLabel">整个第一阶段</span>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M6 9l6 6 6-6"/></svg></button><span class="count" id="radioIdx">0 / 0</span></div>
+      <div class="progress-track"><div id="radioProgressFill" class="progress-fill" style="width:0%"></div></div>
+    </div>
+    <div class="radio-mode-line" id="radioMeta"></div>
+    <div id="radioEmptyBox" class="resume-box radio-resume" hidden>
+      <div class="radio-meta" id="radioEmptyText">当前部分没有符合筛选条件的内容</div>
+      <div class="row2" style="margin-top:8px">
+        <button id="radioEmptyFilterBtn" class="btn primary">修改筛选</button>
+        <button id="radioEmptyPickBtn" class="btn">选择其他部分</button>
+      </div>
+    </div>
+    <div id="resumeBox" class="resume-box radio-resume" hidden>
+      <div id="resumeText" class="radio-meta"></div>
+      <div class="row2" style="margin-top:8px">
+        <button id="resumeBtn" class="btn primary">▶ 继续上次</button>
+        <button id="resumeFreshBtn" class="btn">从头开始</button>
+      </div>
+    </div>
+    <div class="radio-body" id="radioBody">
+      <div id="radioText" class="radio-en"></div>
+      <div id="radioZh" class="radio-zh"></div>
+    </div>
+    <div class="radio-bottom">
+      <div class="transport tl-icons">
+        <button class="side" id="radioPrev" aria-label="上一条">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 5v14" stroke-width="2.2"/><path d="M18.5 6.2v11.6L9.4 12z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="play-btn" id="radioToggle" aria-label="播放 / 暂停">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 5.3v13.4L19 12z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button class="side" id="radioNext" aria-label="下一条">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 5v14" stroke-width="2.2"/><path d="M5.5 6.2v11.6l9.1-5.8z" fill="currentColor" stroke="none"/></svg>
+        </button>
+      </div>
+      <div class="difficulty" id="radioDifficulty"></div>
+      <div class="radio-quick-row">
+        <button class="disp-toggle" id="radioMethodBtn" aria-haspopup="dialog"><span id="radioMethodLabel">顺序播放</span>⌄</button>
+        <button class="disp-toggle" id="radioPlayModeBtn" aria-haspopup="dialog"><span id="radioPlayModeLabel">英停英</span>⌄</button>
+      </div>
+      <div class="radio-display-row">
+        <button class="disp-toggle" id="radioEnToggle" data-rhint="en">英文</button>
+        <button class="disp-toggle" id="radioZhToggle" data-rhint="zh">中文</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 随身听设置 -->
+<div id="radioSettingsPanel" class="panel" hidden>
+  <div class="panel-in sheet settings-sheet">
+    <div class="sheet-handle"></div>
+    <div class="sheet-head"><div class="sheet-title">播放设置</div><button id="closeRadioSettings" class="sheet-done">完成</button></div>
+    <div class="sheet-label">播放内容</div>
+    <div class="sheet-card">
+      <div class="sheet-row"><span class="k">范围</span>
+        <select id="radioScope" class="inline-select"></select>
+      </div>
+      <div class="sheet-row"><span class="k">难度</span>
+        <select id="radioDiffFilter" class="inline-select">
+          <option value="all">全部</option><option value="none">未分级</option><option value="easy">简单</option><option value="normal">一般</option><option value="hard">困难</option>
+        </select>
+      </div>
+    </div>
+    <div class="sheet-label">播放方式</div>
+    <div class="seg" id="radioMethods">
+      <button class="state" data-method="sequential">顺序播放</button>
+      <button class="state" data-method="single">单句循环</button>
+      <button class="state" data-method="part_loop">本部分循环</button>
+    </div>
+    <div class="note" id="radioMethodNote"></div>
+    <div class="sheet-label">播放模式</div>
+    <div class="seg" id="radioModes">
+      <button class="state" data-rm="pure_en">纯英文</button>
+      <button class="state on" data-rm="en_pause_en">英停英</button>
+      <button class="state" data-rm="en_zh_en">英中英</button>
+      <button class="state" data-rm="zh_pause_en">中停英</button>
+    </div>
+    <div class="sheet-label">播放细节</div>
+    <div class="sheet-card">
+      <div class="sheet-row"><span class="k">语速</span>
+        <select id="radioRate" class="inline-select">
+          <option value="0.7">0.70×</option><option value="0.8">0.80×</option><option value="0.9">0.90×</option>
+          <option value="1" selected>1.00×</option><option value="1.1">1.10×</option><option value="1.2">1.20×</option>
+        </select>
+      </div>
+      <div class="sheet-row" id="radioPauseRow"><span class="k">训练停顿（模式内部）</span>
+        <select id="radioPause" class="inline-select">
+          <option value="0" selected>0 秒</option><option value="0.5">0.5 秒</option><option value="1">1 秒</option>
+          <option value="2">2 秒</option><option value="3">3 秒</option><option value="4">4 秒</option>
+        </select>
+      </div>
+      <div class="sheet-row" id="radioEnPauseWrap"><span class="k">英停英英语</span>
+        <select id="radioEnPauseTimes" class="inline-select"><option value="1">1 遍</option><option value="2" selected>2 遍</option><option value="3">3 遍</option></select>
+      </div>
+      <div class="sheet-row" id="radioEnTimesWrap"><span class="k">英中英英语</span>
+        <select id="radioEnTimes" class="inline-select"><option value="1">1 遍</option><option value="2" selected>2 遍</option></select>
+      </div>
+    </div>
+    <div class="sheet-label">沉浸</div>
+    <div class="sheet-card">
+      <div class="sheet-row"><span class="k">沉浸字幕模式</span><button id="radioImmersiveBtn" class="btn mini-btn">开启</button></div>
+    </div>
+    <div class="sheet-label">英文字号</div>
+    <div class="seg" id="radioSizeRow">
+      <button data-uisize="normal">标准</button><button data-uisize="large">大</button><button data-uisize="xlarge">特大</button>
+    </div>
+    <div class="sheet-label">外观</div>
+    <div class="seg" id="radioThemeRow">
+      <button data-uitheme="light">浅色（暖纸白）</button><button data-uitheme="dark">深色</button>
+    </div>
+    <div class="note">仅美音 Emma + 中文晓晓；顺序播放每部分先速练词/短语、后精练句子，跨部分直到最后一条停止；句间/部分切换不额外等待。</div>
+  </div>
+</div>
+
+<!-- ================= 听写面板 ================= -->
+<div id="dictPanel" class="panel dict-panel" hidden>
+  <div class="panel-in dict-in">
+    <div class="panel-head">
+      <b>听写训练（只听不看）</b>
+      <button id="closeDict" class="mini">关闭</button>
+    </div>
+    <div class="dict-top">
+      <span id="dictIdx" class="progress" style="margin:0"></span>
+      <span id="dictPlays" class="dict-plays">已听 0 遍</span>
+    </div>
+    <div class="dict-work-wrap">
+      <div class="dict-body" id="dictBody">
+        <div id="dictLines" class="dict-lines"></div>
+        <div id="dictDone" class="dict-done" hidden>
+          <div class="dict-done-title" id="dictDoneTitle">🎉 听写完成</div>
+          <div id="dictDoneEn" class="dict-done-en"></div>
+          <div id="dictDoneZh" class="dict-done-zh"></div>
+          <div id="dictDoneStats" class="dict-done-stats"></div>
+          <div class="row2" style="margin-top:8px">
+            <button id="dictReplay" class="btn primary">🔊 再听一遍</button>
+            <button id="dictRedo" class="btn">重新听写</button>
+            <button id="dictDoneNext" class="btn">下一句 →</button>
+          </div>
+        </div>
+      </div>
+      <div class="dict-controls">
+        <div class="row2">
+          <button id="dictPlay" class="btn primary" style="flex:1.5">🔊 播放原声</button>
+          <button id="dictPrev" class="btn">← 上一句</button>
+          <button id="dictNext" class="btn">下一句 →</button>
+        </div>
+        <div class="rate-grid" id="dictRateRow" style="margin-top:8px">
+          <button class="state" data-dr="0.7">0.7×</button>
+          <button class="state" data-dr="0.8">0.8×</button>
+          <button class="state" data-dr="0.9">0.9×</button>
+          <button class="state on" data-dr="1">1.0×</button>
+          <button class="state" data-dr="1.1">1.1×</button>
+          <button class="state" data-dr="1.2">1.2×</button>
+        </div>
+        <div class="row2 dict-tool-row" id="dictToolsRow">
+          <button id="dictKeyBtn" class="btn primary" style="flex:1.2" title="打开键盘，直接在横线上打字">⌨️ 键盘</button>
+          <button id="dictHint" class="btn" title="提示一个尚未填写的单词">💡 提示</button>
+          <button id="dictReveal" class="btn">显示答案</button>
+        </div>
+        <div id="dictMsg" class="note">点横线直接打字，打对自动跳下一格；错误会清空这一格</div>
+        <input id="dictInput" class="dict-hidden-input" type="text"
+          autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="done" aria-label="听写输入">
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast" class="toast" hidden></div>
+
+<script src="core-logic.js?v=22"></script>
+<script src="radio-logic.js?v=22"></script>
+<script src="dictation-logic.js?v=22"></script>
+<script src="app.js?v=22"></script>
+</body>
+</html>
